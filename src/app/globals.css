@@ -1,0 +1,328 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-cairo);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+:root {
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: #0d9488;
+  --primary-foreground: #ffffff;
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: #0d9488;
+  --chart-1: oklch(0.646 0.222 41.116);
+  --chart-2: oklch(0.6 0.118 184.704);
+  --chart-3: oklch(0.398 0.07 227.392);
+  --chart-4: oklch(0.828 0.189 84.429);
+  --chart-5: oklch(0.769 0.188 70.08);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.488 0.243 264.376);
+  --chart-2: oklch(0.696 0.17 162.48);
+  --chart-3: oklch(0.769 0.188 70.08);
+  --chart-4: oklch(0.627 0.265 303.9);
+  --chart-5: oklch(0.645 0.246 16.439);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-cairo), "Segoe UI", Tahoma, ui-sans-serif, system-ui, sans-serif;
+  }
+  /* الأرقام والوقت في الحقول تظهر بوضوح */
+  input[type="time"],
+  input[type="number"] {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* شريط تمرير أنيق */
+@supports (scrollbar-width: thin) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #94a3b8 transparent;
+  }
+}
+
+/* ---------- الكشف المطبوع (PDF شهري) ---------- */
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 8mm 10mm 18mm 10mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+  }
+
+  .app-root {
+    background: #ffffff !important;
+    min-height: 0 !important;
+  }
+
+  .screen-only {
+    display: none !important;
+  }
+
+  /* إخفاء إشعارات التوست عند الطباعة */
+  [data-radix-toast-viewport],
+  [data-sonner-toaster] {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  /* مساحة تحت عشان الفوتر الثابت ما يغطيش على الجدول */
+  .print-report {
+    padding-bottom: 22mm;
+  }
+
+  .prt-header h1 {
+    font-size: 14pt;
+    font-weight: 800;
+    text-align: center;
+    margin-bottom: 3.5mm;
+  }
+
+  .prt-closed-badge {
+    display: inline-block;
+    border: 0.8pt solid #334155;
+    border-radius: 2mm;
+    padding: 0 2mm;
+    font-size: 9pt;
+    vertical-align: middle;
+  }
+
+  .prt-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2mm 8mm;
+    font-size: 9pt;
+    border: 0.6pt solid #555;
+    border-radius: 2mm;
+    padding: 2.5mm 3mm;
+    margin-bottom: 4mm;
+  }
+
+  .prt-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .prt-table th,
+  .prt-table td {
+    border: 0.5pt solid #666;
+    padding: 2mm 2.2mm;
+    font-size: 9pt;
+    vertical-align: top;
+    text-align: right;
+  }
+
+  .prt-table th {
+    background: #e6f2f0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    font-size: 9.5pt;
+    font-weight: 800;
+    text-align: center;
+  }
+
+  .prt-table td.prt-day {
+    background: #f5f7f6 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    font-weight: 700;
+    white-space: nowrap;
+    width: 13%;
+  }
+
+  .prt-table td.prt-time {
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  .prt-table td.prt-num {
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .prt-table td.prt-km {
+    font-weight: 800;
+  }
+
+  .prt-table tr {
+    break-inside: avoid;
+  }
+
+  .prt-table tfoot td {
+    background: #e6f2f0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    font-weight: 800;
+  }
+
+  .prt-sign {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 10mm;
+    padding: 0 12mm;
+    font-size: 10pt;
+    font-weight: 600;
+    line-height: 2.4;
+  }
+
+  /* ---------- فوتر Axentro: يتكرر في كل صفحة مطبوعة ---------- */
+
+  .prt-footer {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4mm;
+    border-top: 0.7pt solid #94a3b8;
+    padding-top: 1.8mm;
+    background: #ffffff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .prt-footer a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-decoration: none;
+  }
+
+  .prt-footer-qr {
+    width: 17mm;
+    height: 17mm;
+    object-fit: contain;
+  }
+
+  .prt-footer-txt {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6mm;
+    font-size: 8pt;
+    line-height: 1.5;
+    text-align: right;
+  }
+
+  .prt-footer-txt .prt-scan {
+    font-weight: 800;
+    color: #16a34a;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .prt-footer-txt .prt-copy {
+    font-weight: 700;
+    color: #0f172a;
+  }
+
+  .prt-footer-txt .prt-powered {
+    color: #334155;
+  }
+}

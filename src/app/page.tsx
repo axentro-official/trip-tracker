@@ -1,0 +1,662 @@
+"use client";
+
+/**
+ * دفتر المشاوير — الصفحة الرئيسية.
+ * تطبيق يسجل فيه مندوب التوصيل مشاويره وعداد الاسكوتر يوميًا،
+ * مع حساب الكيلومترات والساعات الإضافية تلقائيًا وكشف شهري جاهز للطباعة PDF.
+ * كل البيانات محفوظة محليًا على جهازه (IndexedDB).
+ * تابات: الشهر الحالي + الشهور المقفولة (تقفيل الشهر).
+ * فوتر Axentro في كل الصفحات وفي الـ PDF.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useToast } from "@/hooks/use-toast";
+import { FileDown, Lock, Plus, Settings2, Upload, Download, FolderLock } from "lucide-react";
+import {
+  DEFAULT_SETTINGS,
+  tripKm,
+  type AppSettings,
+  type ClosedMonth,
+  type TripRecord,
+} from "@/lib/types";
+import {
+  deleteClosedMonth,
+  deleteTrip,
+  getAllTrips,
+  getClosedMonths,
+  getSettings,
+  getTripsInRange,
+  putClosedMonth,
+  putTrip,
+  saveSettings,
+} from "@/lib/localdb";
+import { downloadBackup, restoreBackupFile, peekBackupFile } from "@/lib/backup";
+import { monthKey, monthLabel, monthRange, todayStr } from "@/lib/dates";
+import { MonthNav } from "@/components/delivery/month-nav";
+import { StatsCards, type MonthStats } from "@/components/delivery/stats-cards";
+import { DayCard } from "@/components/delivery/day-card";
+import { TripForm } from "@/components/delivery/trip-form";
+import { PrintReport } from "@/components/delivery/print-report";
+import { SettingsSheet } from "@/components/delivery/settings-sheet";
+import { SWRegister } from "@/components/delivery/sw-register";
+import { MotorbikeIcon } from "@/components/delivery/motorbike-icon";
+import { AxentroFooter } from "@/components/delivery/axentro-footer";
+import { ClosedMonths } from "@/components/delivery/closed-months";
+import { cn } from "@/lib/utils";
+
+type TabKey = "current" | "closed";
+
+function groupByDateDesc(list: TripRecord[]): [string, TripRecord[]][] {
+  const sorted = [...list].sort((a, b) =>
+    a.date === b.date ? a.createdAt - b.createdAt : a.date < b.date ? 1 : -1
+  );
+  const map = new Map<string, TripRecord[]>();
+  for (const t of sorted) {
+    const arr = map.get(t.date);
+    if (arr) arr.push(t);
+    else map.set(t.date, [t]);
+  }
+  return [...map.entries()];
+}
+
+function statsOf(trips: TripRecord[]): MonthStats {
+  const days = new Set(trips.map((t) => t.date));
+  return {
+    count: trips.length,
+    km: trips.reduce((s, t) => s + (tripKm(t) ?? 0), 0),
+    overtime: trips.reduce((s, t) => s + (t.overtime ?? 0), 0),
+    days: days.size,
+  };
+}
+
+export default function Home() {
+  const { toast } = useToast();
+  const [mounted, setMounted] = useState(false);
+  const [tab, setTab] = useState<TabKey>("current");
+  const [view, setView] = useState(() => {
+    const now = new Date();
+    return { y: now.getFullYear(), m: now.getMonth() };
+  });
+  const [trips, setTrips] = useState<TripRecord[]>([]);
+  const [closedMonths, setClosedMonths] = useState<ClosedMonth[]>([]);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [loading, setLoading] = useState(true);
+  const [lastOdo, setLastOdo] = useState<number | null>(null);
+
+  // النموذج
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<TripRecord | null>(null);
+  const [formDate, setFormDate] = useState(todayStr());
+
+  // الإعدادات والحذف والتقفيل والطباعة
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [deleting, setDeleting] = useState<TripRecord | null>(null);
+  const [closingMonth, setClosingMonth] = useState(false);
+  const [reopening, setReopening] = useState<ClosedMonth | null>(null);
+  const [printClosed, setPrintClosed] = useState<ClosedMonth | null>(null);
+
+  const restoreInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const range = useMemo(() => monthRange(view.y, view.m), [view]);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [monthTrips, closed, s] = await Promise.all([
+        getTripsInRange(range.start, range.end),
+        getClosedMonths(),
+        getSettings(),
+      ]);
+      setTrips(monthTrips);
+      setClosedMonths(closed);
+      setSettings(s);
+      const all = await getAllTrips();
+      const withEnd = all
+        .filter((t) => t.odoEnd != null)
+        .sort((a, b) =>
+          a.date === b.date ? a.createdAt - b.createdAt : a.date < b.date ? -1 : 1
+        );
+      setLastOdo(withEnd.length > 0 ? (withEnd[withEnd.length - 1].odoEnd ?? null) : null);
+    } catch {
+      toast({
+        title: "حصلت مشكلة في قراءة البيانات",
+        description: "جرب تحدّث الصفحة.",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [range.start, range.end, toast]);
+
+  useEffect(() => {
+    if (mounted) void reload();
+  }, [mounted, reload]);
+
+  const groups = useMemo(() => groupByDateDesc(trips), [trips]);
+  const stats = useMemo(() => statsOf(trips), [trips]);
+
+  const now = new Date();
+  const isCurrentMonth = view.y === now.getFullYear() && view.m === now.getMonth();
+  const currentMonthKey = monthKey(view.y, view.m);
+  const isMonthClosed = closedMonths.some((c) => c.month === currentMonthKey);
+
+  function openAdd(forDate?: string) {
+    const target = forDate ?? (isCurrentMonth ? todayStr() : range.start);
+    setEditing(null);
+    setFormDate(target);
+    setFormOpen(true);
+  }
+
+  function openEdit(trip: TripRecord) {
+    setEditing(trip);
+    setFormOpen(true);
+  }
+
+  async function handleSave(rec: TripRecord) {
+    await putTrip(rec);
+    setFormOpen(false);
+    await reload();
+    toast({
+      title: editing ? "تم حفظ التعديلات" : "تم تسجيل المشوار",
+      description: `${rec.destination} — ${rec.date}`,
+    });
+  }
+
+  async function handleDelete() {
+    if (!deleting) return;
+    await deleteTrip(deleting.id);
+    setDeleting(null);
+    await reload();
+    toast({ title: "تم حذف المشوار" });
+  }
+
+  /* ---------- تقفيل الشهر ---------- */
+
+  async function handleCloseMonth() {
+    const key = currentMonthKey;
+    if (isMonthClosed) {
+      toast({
+        title: "الشهر ده مقفل بالفعل",
+        description: "اعمل «إعادة فتح» من تاب الشهور المقفولة الأول.",
+        variant: "destructive",
+      });
+      setClosingMonth(false);
+      return;
+    }
+    if (trips.length === 0) {
+      toast({
+        title: "مفيش مشاوير في الشهر ده",
+        description: "سجّل مشاوير الأول قبل التقفيل.",
+        variant: "destructive",
+      });
+      setClosingMonth(false);
+      return;
+    }
+    const cm: ClosedMonth = {
+      month: key,
+      closedAt: Date.now(),
+      trips: [...trips].sort((a, b) =>
+        a.date === b.date ? a.createdAt - b.createdAt : a.date < b.date ? -1 : 1
+      ),
+    };
+    await putClosedMonth(cm);
+    for (const t of trips) await deleteTrip(t.id);
+    setClosingMonth(false);
+    await reload();
+    toast({
+      title: `تم تقفيل ${monthLabel(view.y, view.m)}`,
+      description: `${cm.trips.length} مشوار اتحفظوا في تاب «الشهور المقفولة».`,
+    });
+  }
+
+  async function handleReopen() {
+    if (!reopening) return;
+    const cm = reopening;
+    for (const t of cm.trips) await putTrip(t);
+    await deleteClosedMonth(cm.month);
+    setReopening(null);
+    const [y, m] = cm.month.split("-").map(Number);
+    setView({ y, m: m - 1 });
+    setTab("current");
+    await reload();
+    toast({
+      title: `تم إعادة فتح ${monthLabel(y, m - 1)}`,
+      description: "المشاوير رجعت تاني قابلة للتعديل.",
+    });
+  }
+
+  /* ---------- الطباعة (الشهر الحالي أو شهر مقفل) ---------- */
+
+  function handlePrint() {
+    setPrintClosed(null);
+    // نسيب React يرندر الكشف العادي ثم نطبع
+    setTimeout(() => window.print(), 50);
+  }
+
+  function handlePrintClosed(cm: ClosedMonth) {
+    setPrintClosed(cm);
+  }
+
+  useEffect(() => {
+    if (!printClosed) return;
+    const t = setTimeout(() => window.print(), 80);
+    const after = () => setPrintClosed(null);
+    window.addEventListener("afterprint", after);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("afterprint", after);
+    };
+  }, [printClosed]);
+
+  /* ---------- النسخة الاحتياطية (مع تحقق النجاح) ---------- */
+
+  async function handleBackup() {
+    try {
+      const res = await downloadBackup();
+      toast({
+        title: "تم عمل النسخة الاحتياطية بنجاح",
+        description: `اتنزلت كملف JSON: ${res.trips} مشوار + ${res.closed} شهر مقفل. احفظه في مكان آمن.`,
+      });
+    } catch {
+      toast({
+        title: "فشل عمل النسخة الاحتياطية",
+        description: "جرب تاني، ولو المشكلة فضلت يبقى في مشكلة في التخزين.",
+        variant: "destructive",
+      });
+    }
+  }
+
+  async function handleRestoreFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const peek = await peekBackupFile(file);
+      // نسأل قبل الاستبدال
+      if (
+        !window.confirm(
+          `هتستبدل كل البيانات الحالية بمحتوى النسخة الاحتياطية:\n` +
+            `• ${peek.trips} مشوار\n` +
+            `• ${peek.closed} شهر مقفل\n\n` +
+            `متابعة؟`
+        )
+      ) {
+        return;
+      }
+      const res = await restoreBackupFile(file);
+      await reload();
+      toast({
+        title: "تمت الاستعادة والتحقق بنجاح",
+        description: `اترفع الملف واتأكدنا من البيانات: ${res.trips} مشوار + ${res.closed} شهر مقفل على الجهاز.`,
+      });
+    } catch {
+      toast({
+        title: "ملف غير صالح أو فشل الاستيراد",
+        description: "اتأكد إنك اخترت ملف نسخة احتياطية تم تنزيله من التطبيق ده.",
+        variant: "destructive",
+      });
+    }
+  }
+
+  if (!mounted) {
+    return (
+      <div className="min-h-screen bg-slate-100 p-4">
+        <div className="mx-auto max-w-2xl space-y-3">
+          <Skeleton className="h-14 w-full rounded-xl" />
+          <Skeleton className="h-14 w-full rounded-xl" />
+          <Skeleton className="h-20 w-full rounded-xl" />
+          <Skeleton className="h-40 w-full rounded-xl" />
+        </div>
+      </div>
+    );
+  }
+
+  const closedPrintStats = printClosed ? statsOf(printClosed.trips) : null;
+  const closedPrintGroups = printClosed ? groupByDateDesc(printClosed.trips) : null;
+
+  return (
+    <div className="app-root min-h-screen bg-slate-100">
+      <SWRegister />
+
+      {/* الشاشة الرئيسية — تختفي عند الطباعة */}
+      <div className="screen-only">
+        <header className="sticky top-0 z-40 border-b bg-white/90 backdrop-blur">
+          <div className="mx-auto flex h-14 max-w-2xl items-center justify-between px-4">
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-9 place-items-center rounded-xl bg-teal-600 text-white shadow-sm">
+                <MotorbikeIcon className="size-5" />
+              </span>
+              <div>
+                <h1 className="text-lg font-extrabold leading-tight">دفتر المشاوير</h1>
+              </div>
+            </div>
+            <div className="flex items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-10"
+                aria-label="تنزيل نسخة احتياطية"
+                title="تنزيل نسخة احتياطية (ملف JSON)"
+                onClick={handleBackup}
+              >
+                <Download className="size-5" aria-hidden />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-10"
+                aria-label="استعادة نسخة احتياطية"
+                title="استعادة نسخة احتياطية من ملف"
+                onClick={() => restoreInputRef.current?.click()}
+              >
+                <Upload className="size-5" aria-hidden />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-10"
+                aria-label="الإعدادات"
+                title="الإعدادات"
+                onClick={() => setSettingsOpen(true)}
+              >
+                <Settings2 className="size-5" aria-hidden />
+              </Button>
+            </div>
+          </div>
+        </header>
+
+        {/* إدخال ملف الاستعادة — مخفي */}
+        <input
+          ref={restoreInputRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          aria-label="اختيار ملف النسخة الاحتياطية"
+          onChange={handleRestoreFile}
+        />
+
+        <main className="mx-auto max-w-2xl space-y-3 px-3 pb-32 pt-3 sm:px-4">
+          {/* التابات: الشهر الحالي / الشهور المقفولة */}
+          <div
+            role="tablist"
+            aria-label="تابات النظام"
+            className="grid grid-cols-2 gap-1 rounded-xl border bg-white p-1 shadow-sm"
+          >
+            <button
+              role="tab"
+              type="button"
+              aria-selected={tab === "current"}
+              onClick={() => setTab("current")}
+              className={cn(
+                "flex h-10 items-center justify-center gap-1.5 rounded-lg text-sm font-extrabold transition-colors",
+                tab === "current"
+                  ? "bg-teal-600 text-white shadow-sm"
+                  : "text-slate-600 hover:bg-teal-50 hover:text-teal-700"
+              )}
+            >
+              الشهر الحالي
+            </button>
+            <button
+              role="tab"
+              type="button"
+              aria-selected={tab === "closed"}
+              onClick={() => setTab("closed")}
+              className={cn(
+                "flex h-10 items-center justify-center gap-1.5 rounded-lg text-sm font-extrabold transition-colors",
+                tab === "closed"
+                  ? "bg-slate-700 text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-800"
+              )}
+            >
+              <FolderLock className="size-4" aria-hidden />
+              الشهور المقفولة
+              {closedMonths.length > 0 && (
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 text-[11px] tabular-nums",
+                    tab === "closed" ? "bg-white/20" : "bg-slate-200 text-slate-700"
+                  )}
+                >
+                  {closedMonths.length}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {tab === "current" ? (
+            <>
+              <MonthNav
+                year={view.y}
+                month={view.m}
+                isCurrentMonth={isCurrentMonth}
+                onPrev={() =>
+                  setView((v) => (v.m === 0 ? { y: v.y - 1, m: 11 } : { ...v, m: v.m - 1 }))
+                }
+                onNext={() =>
+                  setView((v) => (v.m === 11 ? { y: v.y + 1, m: 0 } : { ...v, m: v.m + 1 }))
+                }
+                onToday={() => {
+                  const n = new Date();
+                  setView({ y: n.getFullYear(), m: n.getMonth() });
+                }}
+              />
+
+              {/* زر تقفيل الشهر */}
+              <button
+                type="button"
+                onClick={() => setClosingMonth(true)}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-extrabold text-amber-800 shadow-sm transition-colors hover:bg-amber-100"
+              >
+                <Lock className="size-4" aria-hidden />
+                تقفيل {monthLabel(view.y, view.m)} وحفظه في الشهور المقفولة
+              </button>
+
+              <StatsCards stats={stats} />
+
+              {loading ? (
+                <div className="space-y-3">
+                  <Skeleton className="h-36 w-full rounded-xl" />
+                  <Skeleton className="h-36 w-full rounded-xl" />
+                </div>
+              ) : groups.length === 0 ? (
+                <div className="rounded-xl border border-dashed bg-white/60 px-6 py-14 text-center">
+                  <span className="mx-auto grid size-14 place-items-center rounded-full bg-teal-600/10 text-teal-600">
+                    <MotorbikeIcon className="size-7" />
+                  </span>
+                  <p className="mt-3 font-extrabold">
+                    لا توجد مشاوير مسجلة في {monthLabel(view.y, view.m)}
+                  </p>
+                  <Button
+                    className="mt-4 h-11 gap-2 rounded-xl px-6 font-extrabold"
+                    onClick={() => openAdd()}
+                  >
+                    <Plus className="size-4" aria-hidden />
+                    إضافة مشوار
+                  </Button>
+                </div>
+              ) : (
+                <section aria-label="سجل المشاوير" className="space-y-3">
+                  {groups.map(([date, dayTrips]) => (
+                    <DayCard
+                      key={date}
+                      date={date}
+                      trips={dayTrips}
+                      onEdit={openEdit}
+                      onDelete={setDeleting}
+                      onAddForDate={openAdd}
+                    />
+                  ))}
+                </section>
+              )}
+            </>
+          ) : (
+            <ClosedMonths
+              months={closedMonths}
+              onPrint={handlePrintClosed}
+              onReopen={setReopening}
+            />
+          )}
+
+          <AxentroFooter />
+        </main>
+
+        {/* شريط الإجراءات السفلي */}
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="pointer-events-auto mx-auto flex max-w-2xl gap-2">
+            <Button
+              className="h-12 flex-1 gap-2 rounded-xl text-base font-extrabold shadow-lg"
+              onClick={() => openAdd()}
+              disabled={tab === "closed"}
+            >
+              <Plus className="size-5" aria-hidden />
+              إضافة مشوار
+            </Button>
+            <Button
+              variant="secondary"
+              className="h-12 gap-2 rounded-xl bg-white px-4 font-extrabold text-teal-700 shadow-lg hover:bg-teal-50"
+              onClick={tab === "closed" ? undefined : handlePrint}
+              disabled={tab === "closed"}
+            >
+              <FileDown className="size-5" aria-hidden />
+              PDF الشهر
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* الكشف المطبوع — يظهر فقط عند الطباعة */}
+      {printClosed && closedPrintGroups && closedPrintStats ? (
+        <PrintReport
+          year={Number(printClosed.month.split("-")[0])}
+          month={Number(printClosed.month.split("-")[1]) - 1}
+          groups={closedPrintGroups}
+          settings={settings}
+          stats={closedPrintStats}
+          closedAt={printClosed.closedAt}
+        />
+      ) : (
+        <PrintReport
+          year={view.y}
+          month={view.m}
+          groups={groups}
+          settings={settings}
+          stats={stats}
+        />
+      )}
+
+      {/* النماذج */}
+      <TripForm
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        editing={editing}
+        initialDate={formDate}
+        dayTrips={groups.find(([d]) => d === formDate)?.[1] ?? []}
+        lastOdo={lastOdo}
+        standardHours={settings.standardHours}
+        shiftStart={settings.shiftStart}
+        shiftEnd={settings.shiftEnd}
+        onSave={handleSave}
+      />
+
+      <SettingsSheet
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        settings={settings}
+        onSaved={async (s) => {
+          await saveSettings(s);
+          setSettings(s);
+        }}
+        onImported={reload}
+        onBackup={handleBackup}
+      />
+
+      {/* تأكيد الحذف */}
+      <AlertDialog open={deleting !== null} onOpenChange={(o) => !o && setDeleting(null)}>
+        <AlertDialogContent dir="rtl">
+          <AlertDialogHeader className="text-right">
+            <AlertDialogTitle>تحب تحذف المشوار ده؟</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleting?.destination} — بتاريخ {deleting?.date}. مش هتقدر ترجعه بعد الحذف.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-row-reverse gap-2">
+            <AlertDialogAction className="bg-red-600 hover:bg-red-700" onClick={handleDelete}>
+              حذف
+            </AlertDialogAction>
+            <AlertDialogCancel>إلغاء</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* تأكيد تقفيل الشهر */}
+      <AlertDialog open={closingMonth} onOpenChange={setClosingMonth}>
+        <AlertDialogContent dir="rtl">
+          <AlertDialogHeader className="text-right">
+            <AlertDialogTitle>تقفيل {monthLabel(view.y, view.m)}؟</AlertDialogTitle>
+            <AlertDialogDescription>
+              هيتم حفظ <b>{trips.length}</b> مشوار ({formatNumSafe(stats.km)} كم —{" "}
+              {formatNumSafe(stats.overtime)} ساعة إضافية) في تاب «الشهور المقفولة»، وهيتشالوا
+              من الشهر الحالي. مش هتقدر تعدل فيهم غير لما تعيد فتح الشهر من التاب.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-row-reverse gap-2">
+            <AlertDialogAction
+              className="bg-amber-600 hover:bg-amber-700"
+              onClick={handleCloseMonth}
+            >
+              <Lock className="size-4" aria-hidden />
+              تقفيل الشهر
+            </AlertDialogAction>
+            <AlertDialogCancel>إلغاء</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* تأكيد إعادة فتح الشهر */}
+      <AlertDialog open={reopening !== null} onOpenChange={(o) => !o && setReopening(null)}>
+        <AlertDialogContent dir="rtl">
+          <AlertDialogHeader className="text-right">
+            <AlertDialogTitle>إعادة فتح الشهر؟</AlertDialogTitle>
+            <AlertDialogDescription>
+              {reopening &&
+                `${monthLabel(
+                  Number(reopening.month.split("-")[0]),
+                  Number(reopening.month.split("-")[1]) - 1
+                )} — هيرجع ${reopening.trips.length} مشوار للشهر الحالي وتقدر تعدل فيهم عادي.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-row-reverse gap-2">
+            <AlertDialogAction
+              className="bg-teal-600 hover:bg-teal-700"
+              onClick={handleReopen}
+            >
+              إعادة فتح
+            </AlertDialogAction>
+            <AlertDialogCancel>إلغاء</AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+/** تنسيق آمن للأرقام في نصوص التأكيد */
+function formatNumSafe(n: number): string {
+  return (Math.round(n * 10) / 10).toLocaleString("en-US", { maximumFractionDigits: 1 });
+}
