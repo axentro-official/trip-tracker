@@ -23,7 +23,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { FileDown, Lock, Plus, Settings2, Upload, Download, FolderLock } from "lucide-react";
+import { FileDown, Lock, Play, Plus, Settings2, TriangleAlert, Upload, Download, FolderLock } from "lucide-react";
 import {
   DEFAULT_SETTINGS,
   tripKm,
@@ -43,7 +43,7 @@ import {
   saveSettings,
 } from "@/lib/localdb";
 import { downloadBackup, restoreBackupFile, peekBackupFile } from "@/lib/backup";
-import { monthKey, monthLabel, monthRange, todayStr } from "@/lib/dates";
+import { monthKey, monthLabel, monthRange, todayStr, formatNum, formatShortDate } from "@/lib/dates";
 import { MonthNav } from "@/components/delivery/month-nav";
 import { StatsCards, type MonthStats } from "@/components/delivery/stats-cards";
 import { DayCard } from "@/components/delivery/day-card";
@@ -93,7 +93,8 @@ export default function Home() {
   const [closedMonths, setClosedMonths] = useState<ClosedMonth[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
-  const [lastOdo, setLastOdo] = useState<number | null>(null);
+  // كل المشاوير — لاستنتاج آخر قراءة عداد والمشاوير المفتوحة
+  const [allTrips, setAllTrips] = useState<TripRecord[]>([]);
 
   // النموذج
   const [formOpen, setFormOpen] = useState(false);
@@ -127,12 +128,7 @@ export default function Home() {
       setClosedMonths(closed);
       setSettings(s);
       const all = await getAllTrips();
-      const withEnd = all
-        .filter((t) => t.odoEnd != null)
-        .sort((a, b) =>
-          a.date === b.date ? a.createdAt - b.createdAt : a.date < b.date ? -1 : 1
-        );
-      setLastOdo(withEnd.length > 0 ? (withEnd[withEnd.length - 1].odoEnd ?? null) : null);
+      setAllTrips(all);
     } catch {
       toast({
         title: "حصلت مشكلة في قراءة البيانات",
@@ -150,6 +146,27 @@ export default function Home() {
 
   const groups = useMemo(() => groupByDateDesc(trips), [trips]);
   const stats = useMemo(() => statsOf(trips), [trips]);
+
+  // آخر قراءة عداد معروفة: نهاية آخر مشوار، ولو لسه مفتوح يبقى بدايته
+  const lastOdo = useMemo(() => {
+    const sorted = [...allTrips].sort((a, b) =>
+      a.date === b.date ? a.createdAt - b.createdAt : a.date < b.date ? -1 : 1
+    );
+    const last = sorted[sorted.length - 1];
+    if (!last) return null;
+    return last.odoEnd ?? last.odoStart;
+  }, [allTrips]);
+
+  // المشاوير المفتوحة (ناقصها نهاية العداد) — من كل الشهور، الأحدث الأول
+  const openTrips = useMemo(
+    () =>
+      [...allTrips]
+        .filter((t) => t.odoEnd == null)
+        .sort((a, b) =>
+          a.date === b.date ? b.createdAt - a.createdAt : a.date < b.date ? 1 : -1
+        ),
+    [allTrips]
+  );
 
   const now = new Date();
   const isCurrentMonth = view.y === now.getFullYear() && view.m === now.getMonth();
@@ -169,12 +186,17 @@ export default function Home() {
   }
 
   async function handleSave(rec: TripRecord) {
+    const wasOpen = editing?.odoEnd == null;
     await putTrip(rec);
     setFormOpen(false);
     await reload();
+    const km = tripKm(rec);
     toast({
-      title: editing ? "تم حفظ التعديلات" : "تم تسجيل المشوار",
-      description: `${rec.destination} — ${rec.date}`,
+      title: wasOpen && rec.odoEnd != null ? "تم إقفال المشوار" : editing ? "تم حفظ التعديلات" : "تم تسجيل المشوار",
+      description:
+        wasOpen && rec.odoEnd != null && km != null
+          ? `${rec.destination} — ${formatNum(km)} كم`
+          : `${rec.destination} — ${rec.date}`,
     });
   }
 
@@ -203,6 +225,19 @@ export default function Home() {
       toast({
         title: "مفيش مشاوير في الشهر ده",
         description: "سجّل مشاوير الأول قبل التقفيل.",
+        variant: "destructive",
+      });
+      setClosingMonth(false);
+      return;
+    }
+    const openCount = trips.filter((t) => t.odoEnd == null).length;
+    if (openCount > 0) {
+      toast({
+        title: "فيه مشاوير مفتوحة في الشهر ده",
+        description:
+          openCount === 1
+            ? "فيه مشوار لسه ناقصه نهاية العداد — كمّله الأول وبعدين اقفل الشهر."
+            : `فيه ${openCount} مشاوير لسه ناقصها نهاية العداد — كمّلهم الأول وبعدين اقفل الشهر.`,
         variant: "destructive",
       });
       setClosingMonth(false);
@@ -441,6 +476,53 @@ export default function Home() {
 
           {tab === "current" ? (
             <>
+              {/* المشاوير المفتوحة — ناقصها نهاية العداد (من كل الشهور) */}
+              {openTrips.length > 0 && (
+                <section
+                  aria-label="مشاوير مفتوحة"
+                  className="rounded-xl border border-amber-300 bg-amber-50 p-3 shadow-sm"
+                >
+                  <div className="flex items-center gap-2 text-sm font-extrabold text-amber-900">
+                    <TriangleAlert className="size-4 shrink-0" aria-hidden />
+                    مشاوير مفتوحة — ناقصها نهاية العداد
+                    <span className="rounded-full bg-amber-200 px-1.5 text-[11px] tabular-nums">
+                      {openTrips.length}
+                    </span>
+                  </div>
+                  <ul className="mt-2 space-y-1.5">
+                    {openTrips.map((t) => (
+                      <li
+                        key={t.id}
+                        className="flex items-center justify-between gap-2 rounded-lg bg-white px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-bold">{t.destination}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {formatShortDate(t.date)}
+                            {t.odoStart != null && (
+                              <>
+                                {" · "}بداية العداد:{" "}
+                                <b className="tabular-nums" dir="ltr">
+                                  {formatNum(t.odoStart)}
+                                </b>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <Button
+                          size="sm"
+                          className="h-9 shrink-0 gap-1.5 rounded-lg bg-amber-600 px-3 font-extrabold hover:bg-amber-700"
+                          onClick={() => openEdit(t)}
+                        >
+                          <Play className="size-4" aria-hidden />
+                          إكمال
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
               <MonthNav
                 year={view.y}
                 month={view.m}

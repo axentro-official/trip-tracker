@@ -2,11 +2,19 @@
 
 /**
  * كارت اليوم — يعرض بيانات اليوم (الحضور/الانصراف/إجمالي الكيلومترات)
- * ومشاوير اليوم بالتفصيل مع أزرار التعديل والحذف.
+ * ومشاوير اليوم بالتفصيل مع صور العداد وأزرار التعديل والحذف.
+ * المشوار اللي ناقصه نهاية العداد بيظهر بعلامة «مشوار مفتوح».
  */
 
+import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   LogIn,
   LogOut,
@@ -27,6 +35,7 @@ interface Props {
 }
 
 export function DayCard({ date, trips, onEdit, onDelete, onAddForDate }: Props) {
+  const [viewing, setViewing] = useState<string | null>(null);
   const dayKm = trips.reduce((sum, t) => sum + (tripKm(t) ?? 0), 0);
   const dayOvertime = trips.reduce((sum, t) => sum + (t.overtime ?? 0), 0);
   const first = trips[0];
@@ -74,6 +83,7 @@ export function DayCard({ date, trips, onEdit, onDelete, onAddForDate }: Props) 
         <ul className="divide-y">
           {trips.map((t) => {
             const km = tripKm(t);
+            const open = t.odoEnd == null;
             return (
               <li key={t.id} className="flex items-start justify-between gap-2 px-4 py-3">
                 <div className="min-w-0 flex-1">
@@ -102,12 +112,37 @@ export function DayCard({ date, trips, onEdit, onDelete, onAddForDate }: Props) 
                         {formatNum(km)} كم
                       </span>
                     )}
+                    {open && (
+                      <span className="rounded-md bg-amber-500/10 px-1.5 py-0.5 font-extrabold text-amber-700">
+                        مشوار مفتوح — ناقص نهاية العداد
+                      </span>
+                    )}
                     {t.overtime != null && t.overtime > 0 && (
                       <span className="rounded-md bg-amber-500/10 px-1.5 py-0.5 font-extrabold text-amber-700 tabular-nums">
                         إضافي: {formatNum(t.overtime)} س
                       </span>
                     )}
                   </div>
+                  {(t.odoStartPhoto || t.odoEndPhoto) && (
+                    <div className="mt-2 flex gap-2">
+                      {t.odoStartPhoto && (
+                        <ThumbChip
+                          src={t.odoStartPhoto}
+                          label="بداية"
+                          alt="صورة بداية العداد"
+                          onOpen={() => setViewing(t.odoStartPhoto ?? null)}
+                        />
+                      )}
+                      {t.odoEndPhoto && (
+                        <ThumbChip
+                          src={t.odoEndPhoto}
+                          label="نهاية"
+                          alt="صورة نهاية العداد"
+                          onOpen={() => setViewing(t.odoEndPhoto ?? null)}
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-start gap-1.5">
                   <Button
@@ -136,6 +171,45 @@ export function DayCard({ date, trips, onEdit, onDelete, onAddForDate }: Props) 
           })}
         </ul>
       </CardContent>
+
+      {/* عرض صورة العداد بالحجم الكامل */}
+      <Dialog open={viewing != null} onOpenChange={(o) => !o && setViewing(null)}>
+        <DialogContent className="max-w-sm p-3 sm:max-w-md">
+          <DialogHeader className="sr-only">
+            <DialogTitle>صورة العداد</DialogTitle>
+          </DialogHeader>
+          {viewing && (
+            <img src={viewing} alt="صورة العداد" className="w-full rounded-lg" />
+          )}
+        </DialogContent>
+      </Dialog>
     </Card>
+  );
+}
+
+/** صورة مصغرة لعداد — الضغط عليها يفتحها بالحجم الكامل */
+function ThumbChip({
+  src,
+  label,
+  alt,
+  onOpen,
+}: {
+  src: string;
+  label: string;
+  alt: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      aria-label={`عرض ${alt}`}
+      className="relative overflow-hidden rounded-lg border shadow-xs transition-transform active:scale-95"
+    >
+      <img src={src} alt={alt} className="h-14 w-20 object-cover" />
+      <span className="absolute bottom-0 end-0 rounded-ss-lg bg-black/60 px-1 py-0.5 text-[9px] font-bold text-white">
+        {label}
+      </span>
+    </button>
   );
 }

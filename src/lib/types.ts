@@ -19,6 +19,10 @@ export interface TripRecord {
   odoStart: number | null;
   /** نهاية العداد */
   odoEnd: number | null;
+  /** صورة بداية العداد (data URL مضغوطة) — اختيارية */
+  odoStartPhoto?: string;
+  /** صورة نهاية العداد (data URL مضغوطة) — اختيارية */
+  odoEndPhoto?: string;
   /** ساعات إضافية */
   overtime: number | null;
   /** طابع زمني للإنشاء (ميلي ثانية) */

@@ -1,10 +1,11 @@
 "use client";
 
 /**
- * نموذج إضافة / تعديل مشوار — درج سفلي مناسب للموبايل.
- * الكيلومترات تُحسب تلقائيًا من بداية ونهاية العداد،
- * والساعات الإضافية تُحسب تلقائيًا بعد 8 ساعات مهما كان وقت الحضور والانصراف.
- * خانات العداد كتابة يدوية عادية (كيبورد أرقام على الموبايل).
+ * نموذج إضافة / تعديل / إكمال مشوار — درج سفلي مناسب للموبايل.
+ * المشوار بيتحفظ على مرحلتين: أول مرة ببداية العداد وصورتها (مشوار مفتوح)،
+ * وبعد ما يخلص يكتب نهاية العداد ويصورها ويحفظ تاني فيتقفل المشوار.
+ * الكيلومترات تُحسب تلقائيًا بالأرقام العشرية،
+ * والساعات الإضافية تُحسب تلقائيًا بعد ساعات العمل الرسمية.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -32,14 +33,18 @@ import {
 } from "@/lib/dates";
 import {
   CalendarDays,
+  Camera,
   ChevronDown,
   Clock3,
   Gauge,
   MapPin,
   NotebookPen,
   TimerReset,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { compressImage } from "@/lib/photos";
+import { useToast } from "@/hooks/use-toast";
 
 interface Props {
   open: boolean;
@@ -73,6 +78,7 @@ export function TripForm({
   shiftEnd,
   onSave,
 }: Props) {
+  const { toast } = useToast();
   const [calOpen, setCalOpen] = useState(false);
   const [date, setDate] = useState(todayStr());
   const [attendance, setAttendance] = useState("");
@@ -83,10 +89,16 @@ export function TripForm({
   const [odoEnd, setOdoEnd] = useState("");
   const [errors, setErrors] = useState<{ destination?: string; odometer?: string }>({});
   const [saving, setSaving] = useState(false);
+  // صور العداد (data URLs مضغوطة) + حالة المعالجة + مدخلات الملفات المخفية
+  const [startPhoto, setStartPhoto] = useState<string | null>(null);
+  const [endPhoto, setEndPhoto] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState<"start" | "end" | null>(null);
+  const startPhotoInput = useRef<HTMLInputElement>(null);
+  const endPhotoInput = useRef<HTMLInputElement>(null);
 
   // نحفظ آخر قيم للخصائص في ref حتى لا تُعاد تعبئة الفورم أثناء الكتابة
-  const propsRef = useRef({ initialDate, dayTrips, lastOdo, shiftStart, shiftEnd });
-  propsRef.current = { initialDate, dayTrips, lastOdo, shiftStart, shiftEnd };
+  const propsRef = useRef({ initialDate, dayTrips, lastOdo, shiftStart });
+  propsRef.current = { initialDate, dayTrips, lastOdo, shiftStart };
 
   useEffect(() => {
     if (!open) return;
@@ -98,19 +110,25 @@ export function TripForm({
       setDescription(editing.description);
       setOdoStart(editing.odoStart != null ? String(editing.odoStart) : "");
       setOdoEnd(editing.odoEnd != null ? String(editing.odoEnd) : "");
+      setStartPhoto(editing.odoStartPhoto ?? null);
+      setEndPhoto(editing.odoEndPhoto ?? null);
     } else {
-      const { initialDate: id, dayTrips: dt, lastOdo: lo, shiftStart: ss, shiftEnd: se } =
+      const { initialDate: id, dayTrips: dt, lastOdo: lo, shiftStart: ss } =
         propsRef.current;
       setDate(id);
       const first = dt[0];
-      // تعبئة ذكية: من مشاوير اليوم، أو الشفت الرسمي (3 م – 11 م)
+      // تعبئة ذكية للحضور من مشاوير اليوم أو الشفت الرسمي —
+      // الانصراف بيفضل فاضي لحد ما المشوار يخلص (ساعتها «الآن» أو الشفت الرسمي)
       setAttendance(first?.attendance ?? ss);
-      setCheckout(first?.checkout ?? se);
-      const lastEndToday = [...dt].reverse().find((t) => t.odoEnd != null)?.odoEnd;
-      setOdoStart(
-        lastEndToday != null ? String(lastEndToday) : lo != null ? String(lo) : ""
-      );
+      setCheckout("");
+      const rev = [...dt].reverse();
+      const lastEndToday = rev.find((t) => t.odoEnd != null)?.odoEnd;
+      const lastOpenStart = rev.find((t) => t.odoEnd == null && t.odoStart != null)?.odoStart;
+      const prefill = lastEndToday ?? lastOpenStart ?? lo;
+      setOdoStart(prefill != null ? String(prefill) : "");
       setOdoEnd("");
+      setStartPhoto(null);
+      setEndPhoto(null);
       setDestination("");
       setDescription("");
     }
@@ -133,14 +151,16 @@ export function TripForm({
 
   async function handleSave() {
     const dest = destination.trim();
+    const s = parseFloat(odoStart);
+    const e = odoEnd.trim() !== "" ? parseFloat(odoEnd) : NaN;
     const errs: { destination?: string; odometer?: string } = {};
     if (!dest) errs.destination = "اكتب منطقة أو مكان المشوار";
-    if (odoInvalid) errs.odometer = "نهاية العداد لازم تكون أكبر من أو تساوي البداية";
+    if (!Number.isFinite(s)) errs.odometer = "اكتب قراءة بداية العداد";
+    else if (Number.isFinite(e) && e < s)
+      errs.odometer = "نهاية العداد لازم تكون أكبر من أو تساوي البداية";
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
     setSaving(true);
-    const s = parseFloat(odoStart);
-    const e = parseFloat(odoEnd);
     const rec: TripRecord = {
       id: editing?.id ?? uid(),
       date,
@@ -148,8 +168,10 @@ export function TripForm({
       checkout,
       destination: dest,
       description: description.trim(),
-      odoStart: Number.isFinite(s) ? s : null,
+      odoStart: s,
       odoEnd: Number.isFinite(e) ? e : null,
+      odoStartPhoto: startPhoto ?? undefined,
+      odoEndPhoto: endPhoto ?? undefined,
       // الساعات الإضافية بتنحفظ محسوبة تلقائي
       overtime: autoOvertime,
       createdAt: editing?.createdAt ?? Date.now(),
@@ -162,13 +184,36 @@ export function TripForm({
     }
   }
 
+  /** اختيار صورة العداد من الكاميرا أو الملفات ثم ضغطها محليًا */
+  async function handlePhoto(which: "start" | "end", file: File | undefined | null) {
+    if (!file) return;
+    setPhotoBusy(which);
+    try {
+      const dataUrl = await compressImage(file);
+      if (which === "start") setStartPhoto(dataUrl);
+      else setEndPhoto(dataUrl);
+    } catch {
+      toast({
+        title: "مقدرناش نستخدم الصورة دي",
+        description: "جرب تصور تاني أو تختار صورة مختلفة.",
+        variant: "destructive",
+      });
+    } finally {
+      setPhotoBusy(null);
+    }
+  }
+
   return (
     <Drawer open={open} onOpenChange={onOpenChange} handleOnly>
       <DrawerContent className="max-h-[94vh] data-[vaul-drawer-direction=bottom]:max-h-[94vh]">
         <div className="mx-auto flex h-full max-h-full w-full max-w-lg flex-col overflow-hidden">
           <DrawerHeader className="pb-1 text-right">
             <DrawerTitle className="text-lg font-extrabold">
-              {editing ? "تعديل المشوار" : "إضافة مشوار جديد"}
+              {!editing
+                ? "إضافة مشوار جديد"
+                : editing.odoEnd == null
+                  ? "إكمال المشوار"
+                  : "تعديل المشوار"}
             </DrawerTitle>
             <DrawerDescription className="sr-only">
               نموذج تسجيل بيانات المشوار
@@ -311,30 +356,124 @@ export function TripForm({
               </div>
             </div>
 
-            {/* العداد — كتابة يدوية عادية */}
+            {/* العداد — كتابة يدوية بالأرقام العشرية + صورة العداد */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="trip-odo-start" className="font-bold">
                   بداية العداد
                 </Label>
-                <OdometerInput
-                  id="trip-odo-start"
-                  value={odoStart}
-                  onChange={setOdoStart}
-                  placeholder="0"
-                  ariaLabel="بداية العداد"
+                <div className="flex gap-1.5">
+                  <OdometerInput
+                    id="trip-odo-start"
+                    value={odoStart}
+                    onChange={setOdoStart}
+                    placeholder="0.0"
+                    ariaLabel="بداية العداد"
+                    className="flex-1"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="size-10 shrink-0 border-teal-200 text-teal-700 hover:bg-teal-50 hover:text-teal-800"
+                    aria-label="تصوير بداية العداد أو اختيار صورة من الملفات"
+                    title="كاميرا / صورة"
+                    disabled={photoBusy === "start"}
+                    onClick={() => startPhotoInput.current?.click()}
+                  >
+                    <Camera
+                      className={cn("size-4", photoBusy === "start" && "animate-pulse")}
+                      aria-hidden
+                    />
+                  </Button>
+                </div>
+                {startPhoto && (
+                  <div className="relative w-fit">
+                    <img
+                      src={startPhoto}
+                      alt="صورة بداية العداد"
+                      className="h-16 w-24 rounded-lg border object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setStartPhoto(null)}
+                      aria-label="إزالة صورة بداية العداد"
+                      className="absolute -top-1.5 -start-1.5 grid size-5 place-items-center rounded-full bg-red-600 text-white shadow"
+                    >
+                      <X className="size-3" aria-hidden />
+                    </button>
+                  </div>
+                )}
+                <input
+                  ref={startPhotoInput}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  aria-label="اختيار صورة بداية العداد"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    void handlePhoto("start", f);
+                  }}
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="trip-odo-end" className="font-bold">
                   نهاية العداد
                 </Label>
-                <OdometerInput
-                  id="trip-odo-end"
-                  value={odoEnd}
-                  onChange={setOdoEnd}
-                  placeholder="0"
-                  ariaLabel="نهاية العداد"
+                <div className="flex gap-1.5">
+                  <OdometerInput
+                    id="trip-odo-end"
+                    value={odoEnd}
+                    onChange={setOdoEnd}
+                    placeholder="0.0"
+                    ariaLabel="نهاية العداد"
+                    className="flex-1"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="size-10 shrink-0 border-teal-200 text-teal-700 hover:bg-teal-50 hover:text-teal-800"
+                    aria-label="تصوير نهاية العداد أو اختيار صورة من الملفات"
+                    title="كاميرا / صورة"
+                    disabled={photoBusy === "end"}
+                    onClick={() => endPhotoInput.current?.click()}
+                  >
+                    <Camera
+                      className={cn("size-4", photoBusy === "end" && "animate-pulse")}
+                      aria-hidden
+                    />
+                  </Button>
+                </div>
+                {endPhoto && (
+                  <div className="relative w-fit">
+                    <img
+                      src={endPhoto}
+                      alt="صورة نهاية العداد"
+                      className="h-16 w-24 rounded-lg border object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setEndPhoto(null)}
+                      aria-label="إزالة صورة نهاية العداد"
+                      className="absolute -top-1.5 -start-1.5 grid size-5 place-items-center rounded-full bg-red-600 text-white shadow"
+                    >
+                      <X className="size-3" aria-hidden />
+                    </button>
+                  </div>
+                )}
+                <input
+                  ref={endPhotoInput}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  aria-label="اختيار صورة نهاية العداد"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    void handlePhoto("end", f);
+                  }}
                 />
               </div>
             </div>
@@ -386,7 +525,13 @@ export function TripForm({
               onClick={handleSave}
               disabled={saving}
             >
-              {editing ? "حفظ التعديلات" : "حفظ المشوار"}
+              {!editing
+                ? odoEnd.trim() !== ""
+                  ? "حفظ المشوار"
+                  : "حفظ بداية المشوار"
+                : editing.odoEnd == null && odoEnd.trim() !== ""
+                  ? "إقفال المشوار"
+                  : "حفظ التعديلات"}
             </Button>
           </div>
         </div>

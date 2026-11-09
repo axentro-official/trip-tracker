@@ -347,6 +347,11 @@ function sanitizeTrip(raw: unknown): TripRecord | null {
   const str = (v: unknown): string => (typeof v === "string" ? v : "");
   const hm = (v: unknown): string =>
     typeof v === "string" && /^\d{2}:\d{2}$/.test(v) ? v : "";
+  // صور العداد — نقبل data URLs للصور فقط وبحد أقصى للحجم
+  const photo = (v: unknown): string | undefined =>
+    typeof v === "string" && v.startsWith("data:image/") && v.length <= 4_000_000
+      ? v
+      : undefined;
   return {
     id: typeof r.id === "string" && r.id ? r.id : `${Date.now()}-${Math.random()}`,
     date: r.date,
@@ -356,6 +361,8 @@ function sanitizeTrip(raw: unknown): TripRecord | null {
     description: str(r.description),
     odoStart: num(r.odoStart),
     odoEnd: num(r.odoEnd),
+    odoStartPhoto: photo(r.odoStartPhoto),
+    odoEndPhoto: photo(r.odoEndPhoto),
     overtime: num(r.overtime),
     createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now(),
     updatedAt: typeof r.updatedAt === "number" ? r.updatedAt : Date.now(),

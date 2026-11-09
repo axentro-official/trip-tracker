@@ -155,10 +155,10 @@ export function monthLabelFromKey(key: string): string {
   return monthLabel(y, m - 1);
 }
 
-/** تنسيق الأرقام: 12500 → "12,500" و 12.5 → "12.5" */
+/** تنسيق الأرقام: 12500 → "12,500" و 12.5 → "12.5" و 31.35 → "31.35" */
 export function formatNum(n: number): string {
-  const rounded = Math.round(n * 10) / 10;
-  return rounded.toLocaleString("en-US", { maximumFractionDigits: 1 });
+  const rounded = Math.round(n * 100) / 100;
+  return rounded.toLocaleString("en-US", { maximumFractionDigits: 2 });
 }
 
 /** عمود اليوم في التقويم (الأسبوع يبدأ السبت): السبت=0 ... الجمعة=6 */
