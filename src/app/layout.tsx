@@ -31,6 +31,9 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: "#0f766e",
+  // على أندرويد: لما الكيبورد يفتح الشاشة كلها بتتظبط
+  // فالنوافذ والأدراج بتفضل ظاهرة وفوق الكيبورد (iOS بيتعامل معاها تلقائيًا)
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({

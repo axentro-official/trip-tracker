@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * كارت اليوم — يعرض بيانات اليوم (الحضور/الانصراف/إجمالي الكيلومترات)
+ * كارت اليوم — يعرض شفت اليوم (الحضور/الانصراف مرة واحدة في اليوم)
+ * والساعات الإضافية لليوم كله (مش لكل مشوار)
  * ومشاوير اليوم بالتفصيل مع صور العداد وأزرار التعديل والحذف.
  * المشوار اللي ناقصه نهاية العداد بيظهر بعلامة «مشوار مفتوح».
  */
@@ -16,6 +17,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  ArrowRight,
   LogIn,
   LogOut,
   MapPin,
@@ -24,21 +26,28 @@ import {
   Trash2,
 } from "lucide-react";
 import { tripKm, type TripRecord } from "@/lib/types";
-import { formatFullDate, formatNum, formatTime12 } from "@/lib/dates";
+import { dayOvertimeOf, dayShiftOf, formatFullDate, formatNum, formatTime12 } from "@/lib/dates";
+import { releaseFocus } from "@/lib/utils";
 
 interface Props {
   date: string;
   trips: TripRecord[];
+  /** ساعات العمل الرسمية — لحساب إضافي اليوم مرة واحدة */
+  standardHours: number;
   onEdit: (trip: TripRecord) => void;
   onDelete: (trip: TripRecord) => void;
   onAddForDate: (date: string) => void;
+  /** فتح نافذة تعديل شفت اليوم (الحضور/الانصراف مرة واحدة في اليوم) */
+  onEditShift: (date: string) => void;
 }
 
-export function DayCard({ date, trips, onEdit, onDelete, onAddForDate }: Props) {
+export function DayCard({ date, trips, standardHours, onEdit, onDelete, onAddForDate, onEditShift }: Props) {
   const [viewing, setViewing] = useState<string | null>(null);
   const dayKm = trips.reduce((sum, t) => sum + (tripKm(t) ?? 0), 0);
-  const dayOvertime = trips.reduce((sum, t) => sum + (t.overtime ?? 0), 0);
-  const first = trips[0];
+  // شفت اليوم مرة واحدة + الساعات الإضافية لليوم كله (مش مجموع كل المشاوير)
+  const shift = dayShiftOf(trips);
+  const dayOvertime = dayOvertimeOf(trips, standardHours) ?? 0;
+  const checkoutMissing = Boolean(shift?.attendance) && !shift?.checkout;
 
   return (
     <Card className="gap-0 overflow-hidden py-0">
@@ -48,25 +57,38 @@ export function DayCard({ date, trips, onEdit, onDelete, onAddForDate }: Props) 
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1">
               <LogIn className="size-3 text-teal-600" aria-hidden />
-              حضور: <b className="tabular-nums">{formatTime12(first?.attendance)}</b>
+              حضور: <b className="tabular-nums">{formatTime12(shift?.attendance)}</b>
             </span>
             <span className="inline-flex items-center gap-1">
               <LogOut className="size-3 text-rose-500" aria-hidden />
-              انصراف: <b className="tabular-nums">{formatTime12(first?.checkout)}</b>
+              انصراف: <b className="tabular-nums">{formatTime12(shift?.checkout)}</b>
             </span>
+            {checkoutMissing && (
+              <span className="font-bold text-amber-700">الانصراف لسه متسجلش</span>
+            )}
             {dayOvertime > 0 && (
               <span className="font-bold text-amber-700 tabular-nums">
-                إضافي: {formatNum(dayOvertime)} س
+                إضافي اليوم: {formatNum(dayOvertime)} س
               </span>
             )}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1">
           {dayKm > 0 && (
             <span className="rounded-full bg-teal-600/10 px-2.5 py-1 text-xs font-extrabold text-teal-700 tabular-nums">
               {formatNum(dayKm)} كم
             </span>
           )}
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-8 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="تعديل شفت اليوم (الحضور والانصراف)"
+            title="تعديل شفت اليوم"
+            onClick={() => onEditShift(date)}
+          >
+            <Pencil className="size-4" aria-hidden />
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -115,11 +137,6 @@ export function DayCard({ date, trips, onEdit, onDelete, onAddForDate }: Props) 
                     {open && (
                       <span className="rounded-md bg-amber-500/10 px-1.5 py-0.5 font-extrabold text-amber-700">
                         مشوار مفتوح — ناقص نهاية العداد
-                      </span>
-                    )}
-                    {t.overtime != null && t.overtime > 0 && (
-                      <span className="rounded-md bg-amber-500/10 px-1.5 py-0.5 font-extrabold text-amber-700 tabular-nums">
-                        إضافي: {formatNum(t.overtime)} س
                       </span>
                     )}
                   </div>
@@ -179,7 +196,18 @@ export function DayCard({ date, trips, onEdit, onDelete, onAddForDate }: Props) 
             <DialogTitle>صورة العداد</DialogTitle>
           </DialogHeader>
           {viewing && (
-            <img src={viewing} alt="صورة العداد" className="w-full rounded-lg" />
+            <div className="space-y-3">
+              <img src={viewing} alt="صورة العداد" className="w-full rounded-lg" />
+              <Button
+                variant="outline"
+                className="mx-auto flex h-10 gap-1.5 rounded-lg px-5 font-extrabold"
+                aria-label="رجوع وإغلاق الصورة"
+                onClick={() => setViewing(null)}
+              >
+                <ArrowRight className="size-4" aria-hidden />
+                رجوع
+              </Button>
+            </div>
           )}
         </DialogContent>
       </Dialog>
@@ -202,7 +230,10 @@ function ThumbChip({
   return (
     <button
       type="button"
-      onClick={onOpen}
+      onClick={() => {
+        releaseFocus();
+        onOpen();
+      }}
       aria-label={`عرض ${alt}`}
       className="relative overflow-hidden rounded-lg border shadow-xs transition-transform active:scale-95"
     >

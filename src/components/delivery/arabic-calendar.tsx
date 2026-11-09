@@ -14,8 +14,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { cn, releaseFocus } from "@/lib/utils";
 import {
   AR_MONTHS,
   AR_WEEKDAYS_CAL,
@@ -60,7 +60,17 @@ export function ArabicCalendar({ open, onOpenChange, value, onChange }: Props) {
           </DialogTitle>
           <DialogDescription className="sr-only">تقويم اختيار اليوم</DialogDescription>
         </DialogHeader>
-        {open && <CalendarBody value={value} today={today} onPick={pick} />}
+        {open && (
+          <CalendarBody
+            value={value}
+            today={today}
+            onPick={pick}
+            onClose={() => {
+              releaseFocus();
+              onOpenChange(false);
+            }}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -71,10 +81,12 @@ function CalendarBody({
   value,
   today,
   onPick,
+  onClose,
 }: {
   value: string;
   today: string;
   onPick: (dateStr: string) => void;
+  onClose: () => void;
 }) {
   const initial = parseDate(value || today);
   const [viewYear, setViewYear] = useState(initial.getFullYear());
@@ -186,7 +198,17 @@ function CalendarBody({
           ))}
         </div>
 
-        <div className="flex items-center justify-end pt-1">
+        <div className="flex items-center justify-between gap-2 pt-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 gap-1 rounded-lg font-bold text-slate-600 hover:bg-slate-100"
+            aria-label="رجوع وإغلاق التقويم"
+            onClick={onClose}
+          >
+            <ArrowRight className="size-4" aria-hidden />
+            رجوع
+          </Button>
           <Button
             variant="outline"
             size="sm"

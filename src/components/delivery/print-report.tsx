@@ -5,12 +5,22 @@
  * مخفي على الشاشة ويظهر فقط عند الطباعة (A4 عرضي).
  * الأعمدة التسعة: اليوم - الحضور - الانصراف - المشوار - وصف المشوار -
  * بداية العداد - نهاية العداد - الكيلومترات - ساعات إضافية.
+ * الحضور والانصراف والساعات الإضافية أعمدة بتظهر مرة واحدة لليوم (rowSpan)
+ * لأن الشفت بيتسجل مرة واحدة في اليوم والساعات الإضافية بتتحسب لليوم كله.
  * الفوتر (QR Axentro + الحقوق) ثابت في كل صفحة مطبوعة.
  */
 
 import type { AppSettings, TripRecord } from "@/lib/types";
 import { tripKm } from "@/lib/types";
-import { formatFullDate, formatNum, formatTime12, monthLabel, todayStr } from "@/lib/dates";
+import {
+  dayOvertimeOf,
+  dayShiftOf,
+  formatFullDate,
+  formatNum,
+  formatTime12,
+  monthLabel,
+  todayStr,
+} from "@/lib/dates";
 import type { MonthStats } from "./stats-cards";
 import { AXENTRO_LINK } from "./axentro-footer";
 
@@ -73,6 +83,8 @@ export function PrintReport({ year, month, groups, settings, stats, closedAt }: 
           )}
           {groups.map(([date, trips]) => {
             const n = trips.length;
+            const shift = dayShiftOf(trips);
+            const dayOt = dayOvertimeOf(trips, settings.standardHours);
             return trips.map((t, i) => {
               const km = tripKm(t);
               return (
@@ -84,12 +96,12 @@ export function PrintReport({ year, month, groups, settings, stats, closedAt }: 
                   )}
                   {i === 0 && (
                     <td rowSpan={n} className="prt-time">
-                      {formatTime12(t.attendance)}
+                      {formatTime12(shift?.attendance)}
                     </td>
                   )}
                   {i === 0 && (
                     <td rowSpan={n} className="prt-time">
-                      {formatTime12(t.checkout)}
+                      {formatTime12(shift?.checkout)}
                     </td>
                   )}
                   <td>{t.destination}</td>
@@ -97,9 +109,11 @@ export function PrintReport({ year, month, groups, settings, stats, closedAt }: 
                   <td className="prt-num">{t.odoStart != null ? formatNum(t.odoStart) : "—"}</td>
                   <td className="prt-num">{t.odoEnd != null ? formatNum(t.odoEnd) : "—"}</td>
                   <td className="prt-num prt-km">{km != null ? formatNum(km) : "—"}</td>
-                  <td className="prt-num">
-                    {t.overtime != null && t.overtime !== 0 ? formatNum(t.overtime) : "—"}
-                  </td>
+                  {i === 0 && (
+                    <td rowSpan={n} className="prt-num">
+                      {dayOt != null && dayOt > 0 ? formatNum(dayOt) : "—"}
+                    </td>
+                  )}
                 </tr>
               );
             });

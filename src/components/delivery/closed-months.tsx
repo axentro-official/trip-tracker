@@ -3,12 +3,16 @@
 /**
  * تاب الشهور المقفولة — كل شهر مقفل يظهر هنا ككارت محفوظ:
  * عرض التفاصيل (قراءة فقط)، طباعة PDF، وإعادة فتح الشهر.
+ * جدول التفاصيل بيجمع مشاوير اليوم تحت بعض:
+ * الشفت (الحضور/الانصراف) والإضافي بيظهروا مرة واحدة لليوم — مش مع كل مشوار.
  */
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { tripKm, type ClosedMonth, type TripRecord } from "@/lib/types";
 import {
+  dayOvertimeOf,
+  dayShiftOf,
   formatFullDate,
   formatNum,
   formatTime12,
@@ -26,16 +30,31 @@ import { cn } from "@/lib/utils";
 
 interface Props {
   months: ClosedMonth[];
+  /** ساعات العمل الرسمية — لحساب إضافي اليوم مرة واحدة */
+  standardHours: number;
   onPrint: (cm: ClosedMonth) => void;
   onReopen: (cm: ClosedMonth) => void;
 }
 
-function closedStats(trips: TripRecord[]) {
+/** تجميع المشاوير حسب اليوم (تصاعدي داخل الشهر حسب الترتيب المخزن) */
+function groupByDateAsc(list: TripRecord[]): [string, TripRecord[]][] {
+  const map = new Map<string, TripRecord[]>();
+  for (const t of list) {
+    const arr = map.get(t.date);
+    if (arr) arr.push(t);
+    else map.set(t.date, [t]);
+  }
+  return [...map.entries()];
+}
+
+function closedStats(trips: TripRecord[], standardHours: number) {
+  const groups = groupByDateAsc(trips);
   return {
     count: trips.length,
     km: trips.reduce((s, t) => s + (tripKm(t) ?? 0), 0),
-    overtime: trips.reduce((s, t) => s + (t.overtime ?? 0), 0),
-    days: new Set(trips.map((t) => t.date)).size,
+    // ساعات إضافية لليوم كله — مرة واحدة في اليوم
+    overtime: groups.reduce((s, [, dt]) => s + (dayOvertimeOf(dt, standardHours) ?? 0), 0),
+    days: groups.length,
   };
 }
 
@@ -47,7 +66,7 @@ function tsToDateStr(ts: number): string {
   ).padStart(2, "0")}`;
 }
 
-export function ClosedMonths({ months, onPrint, onReopen }: Props) {
+export function ClosedMonths({ months, standardHours, onPrint, onReopen }: Props) {
   if (months.length === 0) {
     return (
       <div className="rounded-xl border border-dashed bg-white/60 px-6 py-14 text-center">
@@ -62,7 +81,13 @@ export function ClosedMonths({ months, onPrint, onReopen }: Props) {
   return (
     <section aria-label="الشهور المقفولة" className="space-y-3">
       {months.map((cm) => (
-        <ClosedMonthCard key={cm.month} cm={cm} onPrint={onPrint} onReopen={onReopen} />
+        <ClosedMonthCard
+          key={cm.month}
+          cm={cm}
+          standardHours={standardHours}
+          onPrint={onPrint}
+          onReopen={onReopen}
+        />
       ))}
     </section>
   );
@@ -70,15 +95,18 @@ export function ClosedMonths({ months, onPrint, onReopen }: Props) {
 
 function ClosedMonthCard({
   cm,
+  standardHours,
   onPrint,
   onReopen,
 }: {
   cm: ClosedMonth;
+  standardHours: number;
   onPrint: (cm: ClosedMonth) => void;
   onReopen: (cm: ClosedMonth) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const stats = closedStats(cm.trips);
+  const stats = closedStats(cm.trips, standardHours);
+  const groups = groupByDateAsc(cm.trips);
 
   return (
     <div className="overflow-hidden rounded-xl border bg-white shadow-sm">
@@ -159,7 +187,7 @@ function ClosedMonthCard({
         </Button>
       </div>
 
-      {/* جدول التفاصيل — قراءة فقط */}
+      {/* جدول التفاصيل — قراءة فقط، مشاوير اليوم مجتمعة والشفت والإضافي مرة واحدة لليوم */}
       {expanded && (
         <div className="border-t bg-slate-50/50 p-3">
           {cm.trips.length === 0 ? (
@@ -183,41 +211,60 @@ function ClosedMonthCard({
                   </tr>
                 </thead>
                 <tbody>
-                  {cm.trips.map((t) => {
-                    const km = tripKm(t);
-                    return (
-                      <tr key={t.id} className="odd:bg-slate-50/40">
-                        <td className="border px-2 py-1.5 whitespace-nowrap font-semibold">
-                          {formatFullDate(t.date)}
-                        </td>
-                        <td className="border px-2 py-1.5 text-center tabular-nums whitespace-nowrap">
-                          {formatTime12(t.attendance)}
-                        </td>
-                        <td className="border px-2 py-1.5 text-center tabular-nums whitespace-nowrap">
-                          {formatTime12(t.checkout)}
-                        </td>
-                        <td className="border px-2 py-1.5 font-bold">{t.destination}</td>
-                        <td className="border px-2 py-1.5 text-muted-foreground">
-                          {t.description || "—"}
-                        </td>
-                        <td className="border px-2 py-1.5 text-center tabular-nums">
-                          {t.odoStart != null ? formatNum(t.odoStart) : "—"}
-                        </td>
-                        <td className="border px-2 py-1.5 text-center tabular-nums">
-                          {t.odoEnd != null ? formatNum(t.odoEnd) : "—"}
-                        </td>
-                        <td
-                          className={cn(
-                            "border px-2 py-1.5 text-center font-extrabold tabular-nums text-teal-700"
+                  {groups.map(([date, trips]) => {
+                    const n = trips.length;
+                    const shift = dayShiftOf(trips);
+                    const dayOt = dayOvertimeOf(trips, standardHours);
+                    return trips.map((t, i) => {
+                      const km = tripKm(t);
+                      return (
+                        <tr key={t.id} className="odd:bg-slate-50/40">
+                          {i === 0 && (
+                            <td
+                              rowSpan={n}
+                              className="border px-2 py-1.5 whitespace-nowrap font-semibold"
+                            >
+                              {formatFullDate(date)}
+                            </td>
                           )}
-                        >
-                          {km != null ? formatNum(km) : "—"}
-                        </td>
-                        <td className="border px-2 py-1.5 text-center tabular-nums text-amber-700">
-                          {t.overtime ? formatNum(t.overtime) : "—"}
-                        </td>
-                      </tr>
-                    );
+                          {i === 0 && (
+                            <td className="border px-2 py-1.5 text-center tabular-nums whitespace-nowrap" rowSpan={n}>
+                              {formatTime12(shift?.attendance)}
+                            </td>
+                          )}
+                          {i === 0 && (
+                            <td className="border px-2 py-1.5 text-center tabular-nums whitespace-nowrap" rowSpan={n}>
+                              {formatTime12(shift?.checkout)}
+                            </td>
+                          )}
+                          <td className="border px-2 py-1.5 font-bold">{t.destination}</td>
+                          <td className="border px-2 py-1.5 text-muted-foreground">
+                            {t.description || "—"}
+                          </td>
+                          <td className="border px-2 py-1.5 text-center tabular-nums">
+                            {t.odoStart != null ? formatNum(t.odoStart) : "—"}
+                          </td>
+                          <td className="border px-2 py-1.5 text-center tabular-nums">
+                            {t.odoEnd != null ? formatNum(t.odoEnd) : "—"}
+                          </td>
+                          <td
+                            className={cn(
+                              "border px-2 py-1.5 text-center font-extrabold tabular-nums text-teal-700"
+                            )}
+                          >
+                            {km != null ? formatNum(km) : "—"}
+                          </td>
+                          {i === 0 && (
+                            <td
+                              className="border px-2 py-1.5 text-center tabular-nums text-amber-700"
+                              rowSpan={n}
+                            >
+                              {dayOt != null && dayOt > 0 ? formatNum(dayOt) : "—"}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    });
                   })}
                 </tbody>
               </table>

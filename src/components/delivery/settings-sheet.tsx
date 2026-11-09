@@ -31,6 +31,7 @@ import { useToast } from "@/hooks/use-toast";
 import { downloadBackup, restoreBackupFile, peekBackupFile } from "@/lib/backup";
 import type { AppSettings } from "@/lib/types";
 import {
+  ArrowRight,
   Clock3,
   DatabaseBackup,
   Download,
@@ -39,6 +40,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { releaseFocus } from "@/lib/utils";
 
 interface Props {
   open: boolean;
@@ -126,14 +128,30 @@ export function SettingsSheet({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange} handleOnly>
-      <DrawerContent className="max-h-[92vh] data-[vaul-drawer-direction=bottom]:max-h-[92vh]">
+      <DrawerContent className="max-h-[92dvh] data-[vaul-drawer-direction=bottom]:max-h-[92dvh]">
         <div className="mx-auto flex h-full max-h-full w-full max-w-lg flex-col overflow-hidden">
           <DrawerHeader className="pb-1 text-right">
-            <DrawerTitle className="text-lg font-extrabold">الإعدادات</DrawerTitle>
+            <div className="flex items-center justify-between gap-2">
+              <DrawerTitle className="text-lg font-extrabold">الإعدادات</DrawerTitle>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 shrink-0 gap-1.5 rounded-lg px-3 font-extrabold"
+                aria-label="رجوع وإغلاق الإعدادات"
+                onClick={() => {
+                  releaseFocus();
+                  onOpenChange(false);
+                }}
+              >
+                <ArrowRight className="size-4" aria-hidden />
+                رجوع
+              </Button>
+            </div>
             <DrawerDescription className="sr-only">إعدادات النظام</DrawerDescription>
           </DrawerHeader>
 
-          <div className="flex-1 min-h-0 space-y-5 overflow-y-auto px-4 pb-4">
+          <div className="flex-1 min-h-0 space-y-5 overflow-y-auto overscroll-contain px-4 pb-4">
             <section className="space-y-3" aria-label="بيانات الكشف">
               <h3 className="flex items-center gap-1.5 text-sm font-extrabold text-teal-700">
                 <Save className="size-4" aria-hidden />

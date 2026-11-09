@@ -3,6 +3,8 @@
  * كل الأرقام تظهر بأرقام لاتينية (1، 2، 3) لسهولة القراءة في الكشوفات.
  */
 
+import type { TripRecord } from "./types";
+
 export const AR_MONTHS = [
   "يناير",
   "فبراير",
@@ -141,6 +143,30 @@ export function overtimeHours(
   if (m == null) return null;
   const ot = Math.max(0, m / 60 - standardHours);
   return Math.round(ot * 10) / 10;
+}
+
+/**
+ * شفت اليوم — الحضور والانصراف مرة واحدة في اليوم مش مع كل مشوار:
+ * الحضور من أول مشوار سجّله، والانصراف من آخر مشوار عليه وقت انصراف.
+ */
+export function dayShiftOf(
+  trips: Pick<TripRecord, "attendance" | "checkout" | "createdAt">[]
+): { attendance: string; checkout: string } | null {
+  const sorted = [...trips].sort((a, b) => a.createdAt - b.createdAt);
+  const attendance = sorted.find((t) => t.attendance)?.attendance ?? "";
+  const checkout = [...sorted].reverse().find((t) => t.checkout)?.checkout ?? "";
+  if (!attendance && !checkout) return null;
+  return { attendance, checkout };
+}
+
+/** ساعات إضافية اليوم كله — تُحسب مرة واحدة من شفت اليوم (مش من كل مشوار) */
+export function dayOvertimeOf(
+  trips: Pick<TripRecord, "attendance" | "checkout" | "createdAt">[],
+  standardHours: number
+): number | null {
+  const ds = dayShiftOf(trips);
+  if (!ds) return null;
+  return overtimeHours(ds.attendance, ds.checkout, standardHours);
 }
 
 /** مفتاح شهر بصيغة YYYY-MM */

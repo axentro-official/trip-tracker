@@ -116,9 +116,16 @@
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    /* يمنع تكبير النص العشوائي في وضع العرض الأفقي على الموبايل */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
   body {
     @apply bg-background text-foreground;
     font-family: var(--font-cairo), "Segoe UI", Tahoma, ui-sans-serif, system-ui, sans-serif;
+    /* توافق كامل مع الشاشات اللي فيها نوتش/سيف إيريا (iOS) */
+    min-height: 100dvh;
   }
   /* الأرقام والوقت في الحقول تظهر بوضوح */
   input[type="time"],

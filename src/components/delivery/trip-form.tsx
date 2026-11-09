@@ -4,8 +4,11 @@
  * نموذج إضافة / تعديل / إكمال مشوار — درج سفلي مناسب للموبايل.
  * المشوار بيتحفظ على مرحلتين: أول مرة ببداية العداد وصورتها (مشوار مفتوح)،
  * وبعد ما يخلص يكتب نهاية العداد ويصورها ويحفظ تاني فيتقفل المشوار.
- * الكيلومترات تُحسب تلقائيًا بالأرقام العشرية،
- * والساعات الإضافية تُحسب تلقائيًا بعد ساعات العمل الرسمية.
+ * الكيلومترات تُحسب تلقائيًا بالأرقام العشرية.
+ * الشفت (الحضور/الانصراف) بيتسجل مرة واحدة في اليوم بس:
+ * أول مشوار في اليوم هو اللي بيسجّل الشفت، وباقي مشاوير اليوم بتاخده تلقائي،
+ * والساعات الإضافية بتتحسب مرة واحدة لليوم كله (مش لكل مشوار).
+ * فيه زر «رجوع» في الرأس لإغلاق الدرج في أي وقت.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -24,6 +27,8 @@ import { ArabicCalendar } from "./arabic-calendar";
 import { OdometerInput } from "./odometer-input";
 import { uid, type TripRecord } from "@/lib/types";
 import {
+  dayOvertimeOf,
+  dayShiftOf,
   formatFullDate,
   formatNum,
   formatTime12,
@@ -32,6 +37,7 @@ import {
   todayStr,
 } from "@/lib/dates";
 import {
+  ArrowRight,
   CalendarDays,
   Camera,
   ChevronDown,
@@ -39,10 +45,11 @@ import {
   Gauge,
   MapPin,
   NotebookPen,
+  Pencil,
   TimerReset,
   X,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, releaseFocus } from "@/lib/utils";
 import { compressImage } from "@/lib/photos";
 import { useToast } from "@/hooks/use-toast";
 
@@ -53,7 +60,7 @@ interface Props {
   editing: TripRecord | null;
   /** التاريخ الافتراضي للسجل الجديد */
   initialDate: string;
-  /** مشاوير اليوم نفسه — تُستخدم للتعبئة الذكية */
+  /** مشاوير اليوم نفسه — تُستخدم للتعبئة الذكية وشفت اليوم */
   dayTrips: TripRecord[];
   /** آخر قراءة عداد مسجلة على الإطلاق */
   lastOdo: number | null;
@@ -64,6 +71,8 @@ interface Props {
   /** نهاية الشفت الرسمي (23:00 = 11 م) */
   shiftEnd: string;
   onSave: (rec: TripRecord) => void | Promise<void>;
+  /** فتح نافذة تعديل شفت اليوم (لما الشفت يكون متسجل خلاص) */
+  onEditDayShift: () => void;
 }
 
 export function TripForm({
@@ -77,6 +86,7 @@ export function TripForm({
   shiftStart,
   shiftEnd,
   onSave,
+  onEditDayShift,
 }: Props) {
   const { toast } = useToast();
   const [calOpen, setCalOpen] = useState(false);
@@ -100,12 +110,22 @@ export function TripForm({
   const propsRef = useRef({ initialDate, dayTrips, lastOdo, shiftStart });
   propsRef.current = { initialDate, dayTrips, lastOdo, shiftStart };
 
+  // شفت اليوم (لو متسجل) — بيتقرأ من مشاوير اليوم نفسه
+  const dayShift = useMemo(() => dayShiftOf(dayTrips), [dayTrips]);
+  // الساعات الإضافية لليوم كله (مش لكل مشوار)
+  const dayOvertime = useMemo(
+    () => dayOvertimeOf(dayTrips, standardHours),
+    [dayTrips, standardHours]
+  );
+
   useEffect(() => {
     if (!open) return;
     if (editing) {
       setDate(editing.date);
-      setAttendance(editing.attendance);
-      setCheckout(editing.checkout);
+      // لو الشفت متسجل في اليوم بنستخدم قيم اليوم (مرة واحدة في اليوم)
+      const ds = dayShiftOf(propsRef.current.dayTrips);
+      setAttendance(ds?.attendance ?? editing.attendance);
+      setCheckout(ds?.checkout ?? editing.checkout);
       setDestination(editing.destination);
       setDescription(editing.description);
       setOdoStart(editing.odoStart != null ? String(editing.odoStart) : "");
@@ -113,14 +133,12 @@ export function TripForm({
       setStartPhoto(editing.odoStartPhoto ?? null);
       setEndPhoto(editing.odoEndPhoto ?? null);
     } else {
-      const { initialDate: id, dayTrips: dt, lastOdo: lo, shiftStart: ss } =
-        propsRef.current;
+      const { initialDate: id, dayTrips: dt, lastOdo: lo, shiftStart: ss } = propsRef.current;
       setDate(id);
-      const first = dt[0];
-      // تعبئة ذكية للحضور من مشاوير اليوم أو الشفت الرسمي —
-      // الانصراف بيفضل فاضي لحد ما المشوار يخلص (ساعتها «الآن» أو الشفت الرسمي)
-      setAttendance(first?.attendance ?? ss);
-      setCheckout("");
+      const ds = dayShiftOf(dt);
+      // لو الشفت متسجل لليوم بنثبّت قيمه؛ لو لسه أول مشوار نبدأ بالشفت الرسمي
+      setAttendance(ds?.attendance ?? ss);
+      setCheckout(ds?.checkout ?? "");
       const rev = [...dt].reverse();
       const lastEndToday = rev.find((t) => t.odoEnd != null)?.odoEnd;
       const lastOpenStart = rev.find((t) => t.odoEnd == null && t.odoStart != null)?.odoStart;
@@ -143,11 +161,16 @@ export function TripForm({
   }, [odoStart, odoEnd]);
   const odoInvalid = km != null && km < 0;
 
-  // الساعات الإضافية تلقائي: أي وقت بعد 8 ساعات مهما كان وقت الحضور والانصراف
-  const autoOvertime = useMemo(
+  // معاينة الساعات الإضافية لليوم — تظهر بس لما بنسجّل الشفت (أول مشوار في اليوم)
+  const shiftPreviewOvertime = useMemo(
     () => overtimeHours(attendance, checkout, standardHours),
     [attendance, checkout, standardHours]
   );
+
+  function close() {
+    releaseFocus();
+    onOpenChange(false);
+  }
 
   async function handleSave() {
     const dest = destination.trim();
@@ -161,19 +184,21 @@ export function TripForm({
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
     setSaving(true);
+    // الشفت مرة واحدة في اليوم: لو متسجل بنورّثه للمشوار الجديد زي ما هو
+    const ds = dayShiftOf(propsRef.current.dayTrips);
     const rec: TripRecord = {
       id: editing?.id ?? uid(),
       date,
-      attendance,
-      checkout,
+      attendance: ds?.attendance ?? attendance,
+      checkout: ds?.checkout ?? checkout,
       destination: dest,
       description: description.trim(),
       odoStart: s,
       odoEnd: Number.isFinite(e) ? e : null,
       odoStartPhoto: startPhoto ?? undefined,
       odoEndPhoto: endPhoto ?? undefined,
-      // الساعات الإضافية بتنحفظ محسوبة تلقائي
-      overtime: autoOvertime,
+      // الساعات الإضافية بتتحسب لليوم كله وقت العرض — مش مخزنة مع كل مشوار
+      overtime: null,
       createdAt: editing?.createdAt ?? Date.now(),
       updatedAt: Date.now(),
     };
@@ -205,22 +230,35 @@ export function TripForm({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange} handleOnly>
-      <DrawerContent className="max-h-[94vh] data-[vaul-drawer-direction=bottom]:max-h-[94vh]">
+      <DrawerContent className="max-h-[94dvh] data-[vaul-drawer-direction=bottom]:max-h-[94dvh]">
         <div className="mx-auto flex h-full max-h-full w-full max-w-lg flex-col overflow-hidden">
           <DrawerHeader className="pb-1 text-right">
-            <DrawerTitle className="text-lg font-extrabold">
-              {!editing
-                ? "إضافة مشوار جديد"
-                : editing.odoEnd == null
-                  ? "إكمال المشوار"
-                  : "تعديل المشوار"}
-            </DrawerTitle>
+            <div className="flex items-center justify-between gap-2">
+              <DrawerTitle className="text-lg font-extrabold">
+                {!editing
+                  ? "إضافة مشوار جديد"
+                  : editing.odoEnd == null
+                    ? "إكمال المشوار"
+                    : "تعديل المشوار"}
+              </DrawerTitle>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 shrink-0 gap-1.5 rounded-lg px-3 font-extrabold"
+                aria-label="رجوع وإغلاق النموذج"
+                onClick={close}
+              >
+                <ArrowRight className="size-4" aria-hidden />
+                رجوع
+              </Button>
+            </div>
             <DrawerDescription className="sr-only">
               نموذج تسجيل بيانات المشوار
             </DrawerDescription>
           </DrawerHeader>
 
-          <div className="flex-1 min-h-0 space-y-4 overflow-y-auto px-4 pb-2">
+          <div className="flex-1 min-h-0 space-y-4 overflow-y-auto overscroll-contain px-4 pb-2">
             {/* التاريخ + التقويم */}
             <div className="space-y-1.5">
               <Label htmlFor="trip-date" className="font-bold">
@@ -230,7 +268,10 @@ export function TripForm({
                 type="button"
                 id="trip-date"
                 aria-label={`تغيير اليوم، المحدد حاليًا ${formatFullDate(date)}`}
-                onClick={() => setCalOpen(true)}
+                onClick={() => {
+                  releaseFocus();
+                  setCalOpen(true);
+                }}
                 className="flex w-full items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-3 py-2.5 text-right shadow-xs transition-colors hover:bg-accent/50"
               >
                 <span className="text-sm font-bold">{formatFullDate(date)}</span>
@@ -241,75 +282,118 @@ export function TripForm({
               </button>
             </div>
 
-            {/* الحضور والانصراف */}
-            <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="trip-attendance" className="font-bold">
-                    الحضور
-                  </Label>
-                  <div className="flex gap-1.5">
-                    <Input
-                      id="trip-attendance"
-                      type="time"
-                      dir="ltr"
-                      value={attendance}
-                      onChange={(e) => setAttendance(e.target.value)}
-                      className="text-center"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      className="size-10 shrink-0"
-                      aria-label="ضبط وقت الحضور الآن"
-                      title="الآن"
-                      onClick={() => setAttendance(nowHM())}
-                    >
-                      <Clock3 className="size-4" aria-hidden />
-                    </Button>
+            {/* الشفت — مرة واحدة في اليوم بس.
+                لو الشفت متسجل لليوم يظهر ملخص ثابت وزر تعديل،
+                ولو لسه متسجلش (أول مشوار) تظهر حقول الحضور والانصراف. */}
+            {dayShift ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-200 bg-teal-50 p-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-sm font-extrabold text-teal-800">
+                      <Clock3 className="size-4 shrink-0 text-teal-600" aria-hidden />
+                      شفت اليوم متسجل
+                    </div>
+                    <div className="mt-0.5 text-xs font-bold text-teal-700 tabular-nums">
+                      {formatTime12(dayShift.attendance)} – {formatTime12(dayShift.checkout)}
+                      {dayOvertime != null && dayOvertime > 0 && (
+                        <span className="text-amber-700">
+                          {" · "}إضافي اليوم: {formatNum(dayOvertime)} ساعة
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed text-teal-700/80">
+                      الشفت بيتسجل مرة واحدة في اليوم والساعات الإضافية بتتحسب لليوم كله —
+                      مش مع كل مشوار.
+                    </p>
                   </div>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="trip-checkout" className="font-bold">
-                    الانصراف
-                  </Label>
-                  <div className="flex gap-1.5">
-                    <Input
-                      id="trip-checkout"
-                      type="time"
-                      dir="ltr"
-                      value={checkout}
-                      onChange={(e) => setCheckout(e.target.value)}
-                      className="text-center"
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      className="size-10 shrink-0"
-                      aria-label="ضبط وقت الانصراف الآن"
-                      title="الآن"
-                      onClick={() => setCheckout(nowHM())}
-                    >
-                      <Clock3 className="size-4" aria-hidden />
-                    </Button>
-                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-9 shrink-0 gap-1.5 rounded-lg border-teal-300 bg-white px-3 text-xs font-extrabold text-teal-700 hover:bg-teal-50"
+                    onClick={() => {
+                      releaseFocus();
+                      onEditDayShift();
+                    }}
+                  >
+                    <Pencil className="size-3.5" aria-hidden />
+                    تعديل الشفت
+                  </Button>
                 </div>
               </div>
-              {/* زر رجوع سريع للشفت الرسمي 3 م – 11 م */}
-              <button
-                type="button"
-                onClick={() => {
-                  setAttendance(shiftStart);
-                  setCheckout(shiftEnd);
-                }}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-teal-300 bg-teal-50/60 px-3 py-1.5 text-xs font-bold text-teal-800 transition-colors hover:bg-teal-50"
-              >
-                <TimerReset className="size-3.5" aria-hidden />
-                الشفت الرسمي {formatTime12(shiftStart)} – {formatTime12(shiftEnd)}
-              </button>
-            </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="trip-attendance" className="font-bold">
+                      الحضور
+                    </Label>
+                    <div className="flex gap-1.5">
+                      <Input
+                        id="trip-attendance"
+                        type="time"
+                        dir="ltr"
+                        value={attendance}
+                        onChange={(e) => setAttendance(e.target.value)}
+                        className="text-center"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="size-10 shrink-0"
+                        aria-label="ضبط وقت الحضور الآن"
+                        title="الآن"
+                        onClick={() => setAttendance(nowHM())}
+                      >
+                        <Clock3 className="size-4" aria-hidden />
+                      </Button>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="trip-checkout" className="font-bold">
+                      الانصراف
+                    </Label>
+                    <div className="flex gap-1.5">
+                      <Input
+                        id="trip-checkout"
+                        type="time"
+                        dir="ltr"
+                        value={checkout}
+                        onChange={(e) => setCheckout(e.target.value)}
+                        className="text-center"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="size-10 shrink-0"
+                        aria-label="ضبط وقت الانصراف الآن"
+                        title="الآن"
+                        onClick={() => setCheckout(nowHM())}
+                      >
+                        <Clock3 className="size-4" aria-hidden />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+                {/* زر رجوع سريع للشفت الرسمي 3 م – 11 م */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAttendance(shiftStart);
+                    setCheckout(shiftEnd);
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-teal-300 bg-teal-50/60 px-3 py-1.5 text-xs font-bold text-teal-800 transition-colors hover:bg-teal-50"
+                >
+                  <TimerReset className="size-3.5" aria-hidden />
+                  الشفت الرسمي {formatTime12(shiftStart)} – {formatTime12(shiftEnd)}
+                </button>
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  ده شفت يومك كله — بيتسجل مرة واحدة في اليوم، ومشاوير اليوم ده كلها هتاخده.
+                </p>
+              </div>
+            )}
 
             {/* المشوار */}
             <div className="space-y-1.5">
@@ -510,10 +594,16 @@ export function TripForm({
               <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 p-3">
                 <span className="flex items-center gap-2 text-sm font-bold">
                   <Clock3 className="size-4 text-amber-600" aria-hidden />
-                  ساعات إضافية (تلقائي)
+                  ساعات إضافية (تلقائي — لليوم كله)
                 </span>
                 <span className="text-xl font-extrabold tabular-nums text-amber-700">
-                  {autoOvertime != null ? `${formatNum(autoOvertime)} ساعة` : "—"}
+                  {dayShift
+                    ? dayOvertime != null
+                      ? `${formatNum(dayOvertime)} ساعة`
+                      : "—"
+                    : shiftPreviewOvertime != null
+                      ? `${formatNum(shiftPreviewOvertime)} ساعة`
+                      : "—"}
                 </span>
               </div>
             </div>

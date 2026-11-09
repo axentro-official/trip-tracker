@@ -23,7 +23,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { FileDown, Lock, Play, Plus, Settings2, TriangleAlert, Upload, Download, FolderLock } from "lucide-react";
+import { ArrowRight, FileDown, Lock, Play, Plus, Settings2, TriangleAlert, Upload, Download, FolderLock } from "lucide-react";
 import {
   DEFAULT_SETTINGS,
   tripKm,
@@ -43,11 +43,22 @@ import {
   saveSettings,
 } from "@/lib/localdb";
 import { downloadBackup, restoreBackupFile, peekBackupFile } from "@/lib/backup";
-import { monthKey, monthLabel, monthRange, todayStr, formatNum, formatShortDate } from "@/lib/dates";
+import {
+  dayOvertimeOf,
+  dayShiftOf,
+  monthKey,
+  monthLabel,
+  monthRange,
+  todayStr,
+  formatNum,
+  formatShortDate,
+} from "@/lib/dates";
+import { releaseFocus } from "@/lib/utils";
 import { MonthNav } from "@/components/delivery/month-nav";
 import { StatsCards, type MonthStats } from "@/components/delivery/stats-cards";
 import { DayCard } from "@/components/delivery/day-card";
 import { TripForm } from "@/components/delivery/trip-form";
+import { DayShiftDialog } from "@/components/delivery/day-shift-dialog";
 import { PrintReport } from "@/components/delivery/print-report";
 import { SettingsSheet } from "@/components/delivery/settings-sheet";
 import { SWRegister } from "@/components/delivery/sw-register";
@@ -71,13 +82,23 @@ function groupByDateDesc(list: TripRecord[]): [string, TripRecord[]][] {
   return [...map.entries()];
 }
 
-function statsOf(trips: TripRecord[]): MonthStats {
-  const days = new Set(trips.map((t) => t.date));
+/** إحصائيات الشهر — الساعات الإضافية بتتحسب مرة واحدة لليوم كله (مش لكل مشوار) */
+function statsOf(trips: TripRecord[], standardHours: number): MonthStats {
+  const groups = new Map<string, TripRecord[]>();
+  for (const t of trips) {
+    const arr = groups.get(t.date);
+    if (arr) arr.push(t);
+    else groups.set(t.date, [t]);
+  }
+  const overtime = [...groups.values()].reduce(
+    (s, dayTrips) => s + (dayOvertimeOf(dayTrips, standardHours) ?? 0),
+    0
+  );
   return {
     count: trips.length,
     km: trips.reduce((s, t) => s + (tripKm(t) ?? 0), 0),
-    overtime: trips.reduce((s, t) => s + (t.overtime ?? 0), 0),
-    days: days.size,
+    overtime,
+    days: groups.size,
   };
 }
 
@@ -107,6 +128,9 @@ export default function Home() {
   const [closingMonth, setClosingMonth] = useState(false);
   const [reopening, setReopening] = useState<ClosedMonth | null>(null);
   const [printClosed, setPrintClosed] = useState<ClosedMonth | null>(null);
+
+  // تعديل شفت اليوم (الحضور/الانصراف مرة واحدة في اليوم)
+  const [shiftEditDate, setShiftEditDate] = useState<string | null>(null);
 
   const restoreInputRef = useRef<HTMLInputElement>(null);
 
@@ -145,7 +169,7 @@ export default function Home() {
   }, [mounted, reload]);
 
   const groups = useMemo(() => groupByDateDesc(trips), [trips]);
-  const stats = useMemo(() => statsOf(trips), [trips]);
+  const stats = useMemo(() => statsOf(trips, settings.standardHours), [trips, settings.standardHours]);
 
   // آخر قراءة عداد معروفة: نهاية آخر مشوار، ولو لسه مفتوح يبقى بدايته
   const lastOdo = useMemo(() => {
@@ -174,6 +198,7 @@ export default function Home() {
   const isMonthClosed = closedMonths.some((c) => c.month === currentMonthKey);
 
   function openAdd(forDate?: string) {
+    releaseFocus();
     const target = forDate ?? (isCurrentMonth ? todayStr() : range.start);
     setEditing(null);
     setFormDate(target);
@@ -181,8 +206,46 @@ export default function Home() {
   }
 
   function openEdit(trip: TripRecord) {
+    releaseFocus();
     setEditing(trip);
+    // نثبت تاريخ النموذج على يوم المشوار عشان شفت اليوم يتقرأ صح
+    setFormDate(trip.date);
     setFormOpen(true);
+  }
+
+  function askDelete(trip: TripRecord) {
+    releaseFocus();
+    setDeleting(trip);
+  }
+
+  function askCloseMonth() {
+    releaseFocus();
+    setClosingMonth(true);
+  }
+
+  function openSettings() {
+    releaseFocus();
+    setSettingsOpen(true);
+  }
+
+  function openShiftEdit(date: string) {
+    releaseFocus();
+    setShiftEditDate(date);
+  }
+
+  /** حفظ شفت اليوم — بيحدّث الحضور والانصراف في كل مشاوير اليوم مرة واحدة */
+  async function handleSaveDayShift(dayDate: string, attendance: string, checkout: string) {
+    const dayTrips = trips.filter((t) => t.date === dayDate);
+    if (dayTrips.length === 0) return;
+    const now = Date.now();
+    for (const t of dayTrips) {
+      await putTrip({ ...t, attendance, checkout, overtime: null, updatedAt: now });
+    }
+    await reload();
+    toast({
+      title: "تم حفظ شفت اليوم",
+      description: `الحضور والانصراف اتحطوا مرة واحدة لكل مشاوير ${dayDate} — والساعات الإضافية بتتحسب لليوم كله.`,
+    });
   }
 
   async function handleSave(rec: TripRecord) {
@@ -287,7 +350,6 @@ export default function Home() {
   function handlePrintClosed(cm: ClosedMonth) {
     setPrintClosed(cm);
   }
-
   useEffect(() => {
     if (!printClosed) return;
     const t = setTimeout(() => window.print(), 80);
@@ -362,7 +424,7 @@ export default function Home() {
     );
   }
 
-  const closedPrintStats = printClosed ? statsOf(printClosed.trips) : null;
+  const closedPrintStats = printClosed ? statsOf(printClosed.trips, settings.standardHours) : null;
   const closedPrintGroups = printClosed ? groupByDateDesc(printClosed.trips) : null;
 
   return (
@@ -382,6 +444,21 @@ export default function Home() {
               </div>
             </div>
             <div className="flex items-center gap-0.5">
+              {tab === "closed" && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-10 gap-1.5 rounded-lg px-3 font-extrabold text-teal-700 hover:bg-teal-50"
+                  aria-label="رجوع للشهر الحالي"
+                  onClick={() => {
+                    releaseFocus();
+                    setTab("current");
+                  }}
+                >
+                  <ArrowRight className="size-4" aria-hidden />
+                  رجوع
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="icon"
@@ -408,7 +485,7 @@ export default function Home() {
                 className="size-10"
                 aria-label="الإعدادات"
                 title="الإعدادات"
-                onClick={() => setSettingsOpen(true)}
+                onClick={openSettings}
               >
                 <Settings2 className="size-5" aria-hidden />
               </Button>
@@ -542,7 +619,7 @@ export default function Home() {
               {/* زر تقفيل الشهر */}
               <button
                 type="button"
-                onClick={() => setClosingMonth(true)}
+                onClick={askCloseMonth}
                 className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm font-extrabold text-amber-800 shadow-sm transition-colors hover:bg-amber-100"
               >
                 <Lock className="size-4" aria-hidden />
@@ -579,20 +656,41 @@ export default function Home() {
                       key={date}
                       date={date}
                       trips={dayTrips}
+                      standardHours={settings.standardHours}
                       onEdit={openEdit}
-                      onDelete={setDeleting}
+                      onDelete={askDelete}
                       onAddForDate={openAdd}
+                      onEditShift={openShiftEdit}
                     />
                   ))}
                 </section>
               )}
             </>
           ) : (
-            <ClosedMonths
-              months={closedMonths}
-              onPrint={handlePrintClosed}
-              onReopen={setReopening}
-            />
+            <div className="space-y-3">
+              {/* زر رجوع — موجود في أي تاب تفتحه */}
+              <Button
+                variant="outline"
+                className="h-11 w-full gap-2 rounded-xl border-teal-200 bg-white font-extrabold text-teal-700 shadow-sm hover:bg-teal-50"
+                aria-label="رجوع للشهر الحالي"
+                onClick={() => {
+                  releaseFocus();
+                  setTab("current");
+                }}
+              >
+                <ArrowRight className="size-4" aria-hidden />
+                رجوع للشهر الحالي
+              </Button>
+              <ClosedMonths
+                months={closedMonths}
+                standardHours={settings.standardHours}
+                onPrint={handlePrintClosed}
+                onReopen={(cm) => {
+                  releaseFocus();
+                  setReopening(cm);
+                }}
+              />
+            </div>
           )}
 
           <AxentroFooter />
@@ -654,7 +752,27 @@ export default function Home() {
         shiftStart={settings.shiftStart}
         shiftEnd={settings.shiftEnd}
         onSave={handleSave}
+        onEditDayShift={() => openShiftEdit(formDate)}
       />
+
+      {/* تعديل شفت اليوم — مرة واحدة في اليوم لكل مشاوير اليوم */}
+      {shiftEditDate &&
+        (() => {
+          const dayTrips = groups.find(([d]) => d === shiftEditDate)?.[1] ?? [];
+          const ds = dayShiftOf(dayTrips);
+          return (
+            <DayShiftDialog
+              open={shiftEditDate != null}
+              onOpenChange={(o) => !o && setShiftEditDate(null)}
+              date={shiftEditDate}
+              initialAttendance={ds?.attendance ?? ""}
+              initialCheckout={ds?.checkout ?? ""}
+              shiftStart={settings.shiftStart}
+              shiftEnd={settings.shiftEnd}
+              onSave={(att, co) => handleSaveDayShift(shiftEditDate, att, co)}
+            />
+          );
+        })()}
 
       <SettingsSheet
         open={settingsOpen}

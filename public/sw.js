@@ -1,7 +1,7 @@
 /* Service Worker — دفتر المشاوير */
 /* استراتيجية: الشبكة أولًا مع الرجوع للكاش عند انقطاع النت (يعمل أوفلاين بعد أول زيارة) */
 
-const CACHE = "scooter-log-v2";
+const CACHE = "scooter-log-v3";
 const PRECACHE = ["/", "/icons/icon-192.png", "/icons/icon-512.png", "/axentro-qr.png"];
 
 self.addEventListener("install", (event) => {
