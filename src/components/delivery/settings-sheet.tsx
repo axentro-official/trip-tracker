@@ -91,6 +91,7 @@ export function SettingsSheet({
     toast({
       title: "تم حفظ الإعدادات",
       description: "هتظهر البيانات دي في الكشف المطبوع والساعات الإضافية هتحسب على أساسها.",
+      variant: "success",
     });
     onOpenChange(false);
   }
@@ -115,6 +116,7 @@ export function SettingsSheet({
       toast({
         title: "تمت الاستعادة والتحقق بنجاح",
         description: `الملف اللي اترفع اترجع كامل: ${res.trips} مشوار + ${res.closed} شهر مقفل.`,
+        variant: "success",
       });
       onOpenChange(false);
     } catch {
@@ -128,9 +130,10 @@ export function SettingsSheet({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange} handleOnly>
-      <DrawerContent className="max-h-[92dvh] data-[vaul-drawer-direction=bottom]:max-h-[92dvh]">
-        <div className="mx-auto flex h-full max-h-full w-full max-w-lg flex-col overflow-hidden">
-          <DrawerHeader className="pb-1 text-right">
+      <DrawerContent>
+        {/* ارتفاع محدد بـ calc — بيخلي منطقة المحتوى الوسطى تتقيد وتعمل سكرول صح على الموبايل */}
+        <div className="mx-auto flex max-h-[calc(92dvh-2.25rem)] w-full max-w-lg flex-col overflow-hidden">
+          <DrawerHeader className="shrink-0 pb-1 text-right">
             <div className="flex items-center justify-between gap-2">
               <DrawerTitle className="text-lg font-extrabold">الإعدادات</DrawerTitle>
               <Button

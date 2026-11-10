@@ -230,9 +230,10 @@ export function TripForm({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange} handleOnly>
-      <DrawerContent className="max-h-[94dvh] data-[vaul-drawer-direction=bottom]:max-h-[94dvh]">
-        <div className="mx-auto flex h-full max-h-full w-full max-w-lg flex-col overflow-hidden">
-          <DrawerHeader className="pb-1 text-right">
+      <DrawerContent>
+        {/* ارتفاع محدد بـ calc — بيخلي منطقة المحتوى الوسطى تتقيد وتعمل سكرول صح على الموبايل */}
+        <div className="mx-auto flex max-h-[calc(92dvh-2.25rem)] w-full max-w-lg flex-col overflow-hidden">
+          <DrawerHeader className="shrink-0 pb-1 text-right">
             <div className="flex items-center justify-between gap-2">
               <DrawerTitle className="text-lg font-extrabold">
                 {!editing
@@ -609,7 +610,7 @@ export function TripForm({
             </div>
           </div>
 
-          <div className="border-t p-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <div className="shrink-0 border-t p-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
             <Button
               className="h-12 w-full rounded-xl text-base font-extrabold"
               onClick={handleSave}

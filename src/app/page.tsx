@@ -245,6 +245,7 @@ export default function Home() {
     toast({
       title: "تم حفظ شفت اليوم",
       description: `الحضور والانصراف اتحطوا مرة واحدة لكل مشاوير ${dayDate} — والساعات الإضافية بتتحسب لليوم كله.`,
+      variant: "success",
     });
   }
 
@@ -260,6 +261,7 @@ export default function Home() {
         wasOpen && rec.odoEnd != null && km != null
           ? `${rec.destination} — ${formatNum(km)} كم`
           : `${rec.destination} — ${rec.date}`,
+      variant: "success",
     });
   }
 
@@ -320,6 +322,7 @@ export default function Home() {
     toast({
       title: `تم تقفيل ${monthLabel(view.y, view.m)}`,
       description: `${cm.trips.length} مشوار اتحفظوا في تاب «الشهور المقفولة».`,
+      variant: "success",
     });
   }
 
@@ -336,6 +339,7 @@ export default function Home() {
     toast({
       title: `تم إعادة فتح ${monthLabel(y, m - 1)}`,
       description: "المشاوير رجعت تاني قابلة للتعديل.",
+      variant: "success",
     });
   }
 
@@ -369,6 +373,7 @@ export default function Home() {
       toast({
         title: "تم عمل النسخة الاحتياطية بنجاح",
         description: `اتنزلت كملف JSON: ${res.trips} مشوار + ${res.closed} شهر مقفل. احفظه في مكان آمن.`,
+        variant: "success",
       });
     } catch {
       toast({
@@ -401,6 +406,7 @@ export default function Home() {
       toast({
         title: "تمت الاستعادة والتحقق بنجاح",
         description: `اترفع الملف واتأكدنا من البيانات: ${res.trips} مشوار + ${res.closed} شهر مقفل على الجهاز.`,
+        variant: "success",
       });
     } catch {
       toast({
@@ -434,35 +440,57 @@ export default function Home() {
       {/* الشاشة الرئيسية — تختفي عند الطباعة */}
       <div className="screen-only">
         <header className="sticky top-0 z-40 border-b bg-white/90 backdrop-blur">
-          <div className="mx-auto flex h-14 max-w-2xl items-center justify-between px-4">
+          <div className="mx-auto flex min-h-14 max-w-2xl flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3 py-2 sm:min-h-16 sm:flex-nowrap sm:px-4 sm:py-0">
             <div className="flex items-center gap-2.5">
-              <span className="grid size-9 place-items-center rounded-xl bg-teal-600 text-white shadow-sm">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-teal-600 text-white shadow-sm">
                 <MotorbikeIcon className="size-5" />
               </span>
               <div>
                 <h1 className="text-lg font-extrabold leading-tight">دفتر المشاوير</h1>
               </div>
             </div>
-            <div className="flex items-center gap-0.5">
-              {tab === "closed" && (
+            {/* كل أزرار البرنامج فوق جنب بعض: إضافة مشوار + طباعة PDF + النسخة الاحتياطية + الإعدادات */}
+            <div className="order-last flex w-full flex-wrap items-center gap-1.5 sm:order-none sm:w-auto sm:flex-nowrap">
+              {tab === "current" ? (
+                <>
+                  <Button
+                    className="h-10 min-w-20 flex-1 gap-1.5 rounded-xl px-2.5 text-sm font-extrabold shadow-sm"
+                    aria-label="إضافة مشوار جديد"
+                    onClick={() => openAdd()}
+                  >
+                    <Plus className="size-4.5" aria-hidden />
+                    إضافة مشوار
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="h-10 shrink-0 gap-1.5 rounded-xl border-teal-200 bg-white px-2.5 text-sm font-extrabold text-teal-700 shadow-sm hover:bg-teal-50 sm:px-3"
+                    aria-label="طباعة كشف الشهر PDF"
+                    title="طباعة كشف الشهر PDF"
+                    onClick={handlePrint}
+                  >
+                    <FileDown className="size-4.5" aria-hidden />
+                    <span className="hidden sm:inline">PDF الشهر</span>
+                  </Button>
+                </>
+              ) : (
                 <Button
                   variant="ghost"
-                  size="sm"
-                  className="h-10 gap-1.5 rounded-lg px-3 font-extrabold text-teal-700 hover:bg-teal-50"
+                  size="icon"
+                  className="size-10 shrink-0 rounded-xl text-slate-700 hover:bg-slate-100 hover:text-slate-900"
                   aria-label="رجوع للشهر الحالي"
+                  title="رجوع للشهر الحالي"
                   onClick={() => {
                     releaseFocus();
                     setTab("current");
                   }}
                 >
-                  <ArrowRight className="size-4" aria-hidden />
-                  رجوع
+                  <ArrowRight className="size-5" aria-hidden />
                 </Button>
               )}
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-10"
+                className="size-10 shrink-0 rounded-xl text-slate-600 hover:bg-teal-50 hover:text-teal-700"
                 aria-label="تنزيل نسخة احتياطية"
                 title="تنزيل نسخة احتياطية (ملف JSON)"
                 onClick={handleBackup}
@@ -472,7 +500,7 @@ export default function Home() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-10"
+                className="size-10 shrink-0 rounded-xl text-slate-600 hover:bg-teal-50 hover:text-teal-700"
                 aria-label="استعادة نسخة احتياطية"
                 title="استعادة نسخة احتياطية من ملف"
                 onClick={() => restoreInputRef.current?.click()}
@@ -482,7 +510,7 @@ export default function Home() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-10"
+                className="size-10 shrink-0 rounded-xl text-slate-600 hover:bg-teal-50 hover:text-teal-700"
                 aria-label="الإعدادات"
                 title="الإعدادات"
                 onClick={openSettings}
@@ -503,7 +531,7 @@ export default function Home() {
           onChange={handleRestoreFile}
         />
 
-        <main className="mx-auto max-w-2xl space-y-3 px-3 pb-32 pt-3 sm:px-4">
+        <main className="mx-auto max-w-2xl space-y-3 px-3 pb-16 pt-3 sm:px-4">
           {/* التابات: الشهر الحالي / الشهور المقفولة */}
           <div
             role="tablist"
@@ -695,29 +723,6 @@ export default function Home() {
 
           <AxentroFooter />
         </main>
-
-        {/* شريط الإجراءات السفلي */}
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className="pointer-events-auto mx-auto flex max-w-2xl gap-2">
-            <Button
-              className="h-12 flex-1 gap-2 rounded-xl text-base font-extrabold shadow-lg"
-              onClick={() => openAdd()}
-              disabled={tab === "closed"}
-            >
-              <Plus className="size-5" aria-hidden />
-              إضافة مشوار
-            </Button>
-            <Button
-              variant="secondary"
-              className="h-12 gap-2 rounded-xl bg-white px-4 font-extrabold text-teal-700 shadow-lg hover:bg-teal-50"
-              onClick={tab === "closed" ? undefined : handlePrint}
-              disabled={tab === "closed"}
-            >
-              <FileDown className="size-5" aria-hidden />
-              PDF الشهر
-            </Button>
-          </div>
-        </div>
       </div>
 
       {/* الكشف المطبوع — يظهر فقط عند الطباعة */}

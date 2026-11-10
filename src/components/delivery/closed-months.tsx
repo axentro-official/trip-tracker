@@ -158,7 +158,7 @@ function ClosedMonthCard({
       <div className="flex gap-2 p-3">
         <Button
           variant="outline"
-          className="h-10 flex-1 gap-1.5 rounded-lg font-bold"
+          className="h-10 flex-1 gap-1.5 rounded-xl font-extrabold"
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
         >
@@ -171,7 +171,7 @@ function ClosedMonthCard({
         </Button>
         <Button
           variant="outline"
-          className="h-10 flex-1 gap-1.5 rounded-lg border-teal-200 font-bold text-teal-700 hover:bg-teal-50"
+          className="h-10 flex-1 gap-1.5 rounded-xl border-teal-200 font-extrabold text-teal-700 hover:bg-teal-50"
           onClick={() => onPrint(cm)}
         >
           <FileDown className="size-4" aria-hidden />
@@ -179,7 +179,7 @@ function ClosedMonthCard({
         </Button>
         <Button
           variant="outline"
-          className="h-10 flex-1 gap-1.5 rounded-lg border-amber-200 font-bold text-amber-700 hover:bg-amber-50"
+          className="h-10 flex-1 gap-1.5 rounded-xl border-amber-200 font-extrabold text-amber-700 hover:bg-amber-50"
           onClick={() => onReopen(cm)}
         >
           <Unlock className="size-4" aria-hidden />

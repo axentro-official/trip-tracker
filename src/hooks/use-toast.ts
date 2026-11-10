@@ -9,7 +9,10 @@ import type {
 } from "@/components/ui/toast"
 
 const TOAST_LIMIT = 1
-const TOAST_REMOVE_DELAY = 1000000
+// الإشعار بيختفي تلقائيًا بعد 3 ثواني (مدة قصيرة)
+const TOAST_DURATION = 3000
+// بعد ما يختفي بيتمسح من الذاكرة بسرعة عشان ما يفضلش معلق
+const TOAST_REMOVE_DELAY = 1000
 
 type ToasterToast = ToastProps & {
   id: string
@@ -155,6 +158,7 @@ function toast({ ...props }: Toast) {
   dispatch({
     type: "ADD_TOAST",
     toast: {
+      duration: TOAST_DURATION,
       ...props,
       id,
       open: true,
