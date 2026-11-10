@@ -65,6 +65,7 @@ import { SWRegister } from "@/components/delivery/sw-register";
 import { MotorbikeIcon } from "@/components/delivery/motorbike-icon";
 import { AxentroFooter } from "@/components/delivery/axentro-footer";
 import { ClosedMonths } from "@/components/delivery/closed-months";
+import { InstallBanner } from "@/components/delivery/install-banner";
 import { cn } from "@/lib/utils";
 
 type TabKey = "current" | "closed";
@@ -532,6 +533,9 @@ export default function Home() {
         />
 
         <main className="mx-auto max-w-2xl space-y-3 px-3 pb-16 pt-3 sm:px-4">
+          {/* تنبيه تنزيل التطبيق — بيرجع يفكر كل 3 أيام، وبختفي نهائيًا أول ما ينزّل التطبيق */}
+          <InstallBanner />
+
           {/* التابات: الشهر الحالي / الشهور المقفولة */}
           <div
             role="tablist"
